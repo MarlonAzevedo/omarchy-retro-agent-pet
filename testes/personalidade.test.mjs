@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 
 const source = readFileSync(new URL('../Model.js', import.meta.url), 'utf8').replace(/^\.pragma library\s*/, '')
-const Model = new Function(source + '; return { petRows, characterFromJson, characterList, characterId, characterName, setCharacters, mood, pettingDetected, parseRecados, chooseRecados, recadoSection, pickRecado, recadoShouldChange, celebrationTrigger, format }')()
+const Model = new Function(source + '; return { petRows, characterFromJson, characterList, characterId, characterName, setCharacters, mood, pettingDetected, celebrationTrigger, format }')()
 Model.setCharacters(['computer', 'cat', 'robot', 'dog', 'axolotl'].map(id =>
   Model.characterFromJson(readFileSync(new URL(`../characters/${id}.json`, import.meta.url), 'utf8'), `${id}.json`)), [])
 const golden = JSON.parse(readFileSync(new URL('./fixtures/personagens-23aa180.json', import.meta.url), 'utf8'))
@@ -27,9 +27,77 @@ test('C1: sprites originais em todos os estados, quadros e tamanhos', () => {
         }
 })
 
-test('C2: nenhum sprite fica escrito em Model.js', () => {
-  assert.doesNotMatch(source, /function characterRows\s*\(/)
-  assert.doesNotMatch(source, /["']\.{2}O[BFOECAXZ]/)
+test('C2: cópia do gato conserva o estilo em todos os tamanhos', () => {
+  const cat = JSON.parse(readFileSync(new URL('../characters/cat.json', import.meta.url), 'utf8'))
+  const copy = Model.characterFromJson(JSON.stringify({ ...cat, id: 'meu_gato' }), 'meu_gato.json')
+  assert.ok(copy, 'cópia do gato inválida')
+  for (const size of [false, true, 64])
+    assert.deepEqual(Model.petRows('idle', 0, copy, size), Model.petRows('idle', 0, 'cat', size), `tamanho ${size}`)
+})
+
+test('painel 64x64 tem detalhe próprio e quatro fases por ação', () => {
+  for (const character of ['computer', 'cat', 'robot', 'dog', 'axolotl']) {
+    for (const state of ['working', 'attention', 'limit', 'celebrate', 'focus', 'sleep', 'petted']) {
+      const frames = [0, 1, 2, 3].map(frame => Model.petRows(state, frame, character, 64))
+      assert.ok(frames.every(rows => rows.length === 64 && rows.every(row => row.length === 64 && /^[.OECBFAZXHSGDRVWTUIJKYNP]+$/.test(row))), `${character}/${state}: tamanho ou paleta`)
+      assert.equal(new Set(frames.map(rows => rows.join('\n'))).size, 4, `${character}/${state}: fases repetidas`)
+    }
+    const old = Model.petRows('idle', 0, character, true)
+    const doubled = old.flatMap(row => [row.split('').map(pixel => pixel.repeat(2)).join('').repeat(1), row.split('').map(pixel => pixel.repeat(2)).join('')])
+    assert.notDeepEqual(Model.petRows('idle', 0, character, 64), doubled, `${character}: apenas ampliação sem detalhe`)
+  }
+})
+
+test('axolote 64x64 redesenha rosto e guelras de forma visível', () => {
+  const detailed = Model.petRows('idle', 0, 'axolotl', true)
+  const enlarged = detailed.flatMap(row => {
+    const doubled = row.split('').map(pixel => pixel.repeat(2)).join('')
+    return [doubled, doubled]
+  })
+  const redesigned = Model.petRows('idle', 0, 'axolotl', 64)
+  let changed = 0
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++)
+    if (enlarged[y][x] !== redesigned[y][x]) changed++
+  assert.ok(changed > 500, `Só ${changed} pixels mudaram; o redesenho ficou imperceptível`)
+  for (const shade of ['R', 'V', 'W']) assert.ok(redesigned.join('').includes(shade), `Falta a cor ${shade}`)
+})
+
+test('axolote mantém olhos redondos com reflexo', () => {
+  const rows = Model.petRows('idle', 0, 'axolotl', 64)
+  for (const left of [18, 38]) {
+    assert.notEqual(rows[24][left], 'E', 'canto superior quadrado')
+    assert.notEqual(rows[31][left], 'E', 'canto inferior quadrado')
+    assert.equal(rows[27][left + 3], 'E', 'centro do olho')
+    assert.equal(rows[25][left + 2], 'G', 'reflexo ausente')
+  }
+})
+
+test('axolote não tem faixa clara na testa e gato mágico aparece na prévia', () => {
+  const axolotl = Model.petRows('idle', 0, 'axolotl', 64)
+  for (let y = 16; y < 22; y++) assert.doesNotMatch(axolotl[y].slice(16, 48), /H/, `faixa na testa na linha ${y}`)
+  const cat = Model.petRows('idle', 0, 'cat', 64)
+  assert.equal(cat[8][30], 'V', 'chapéu roxo')
+  assert.equal(cat[34][23], 'K', 'pupila')
+  assert.ok(cat.join('').includes('I'), 'olhos amarelos ausentes')
+  assert.equal(cat[51][32], 'Y', 'pingente dourado')
+  const preview = Model.petRows('idle', 0, 'cat', true)
+  assert.equal(preview.length, 32)
+  assert.ok(preview.join('').includes('Y') && preview.join('').includes('I'), 'prévia perdeu chapéu ou olhos')
+})
+
+test('antena do ET fica inteira e computador conserva o desenho aprovado', () => {
+  const computer = Model.petRows('idle', 0, 'computer', 64)
+  assert.equal(createHash('sha256').update(computer.join('\n')).digest('hex'),
+    '26b5cf9ccdc3b34cf5e8a46a721136d8643e2c7b572bc1e8db5cdfd38b12558b')
+  for (const state of ['idle', 'working', 'attention', 'limit', 'celebrate']) for (let frame = 0; frame < 4; frame++) {
+    const rows = Model.petRows(state, frame, 'robot', 64)
+    assert.ok(rows.slice(0, 2).every(row => /^\.+$/.test(row.slice(25, 40))), `${state}/${frame}: ponta encostou no topo`)
+  }
+  const antenna = Model.petRows('idle', 0, 'robot', 64)
+  const width = y => (antenna[y].slice(25, 40).match(/[^.]/g) || []).length
+  assert.ok(width(3) < width(4) && width(4) < width(5) && width(5) > width(6), 'ponta da antena não é arredondada')
+  assert.equal(antenna[7][32], 'B', 'haste da antena ficou invisível')
+  assert.equal(antenna[8][32], 'B', 'antena não se liga à cabeça')
 })
 
 test('C4: JSON inválido é ignorado sem afetar os válidos', () => {
@@ -39,6 +107,7 @@ test('C4: JSON inválido é ignorado sem afetar os válidos', () => {
     ['quebrado', '{'], ['vazio', ''],
     ['15 linhas', JSON.stringify({ ...sample(), base: sample().base.slice(1) })],
     ['pixel Q', JSON.stringify({ ...sample(), base: ['Q...............', ...sample().base.slice(1)] })],
+    ['estilo desconhecido', JSON.stringify({ ...sample(), style: 'outro' })],
     ['id diferente', valid.replace('"custom"', '"outro"')],
     ['olhos fora', JSON.stringify({ ...sample(), eyes: [[16, 6], [10, 6]] })]
   ]
@@ -88,54 +157,6 @@ test('C11: carinho tem cara própria nos cinco personagens', () => {
     const states = ['idle', 'working', 'attention', 'done', 'focus', 'sleep', 'limit', 'petted']
     assert.equal(new Set(states.map(state => Model.petRows(state, 0, character).join())).size, states.length, character)
   }
-})
-
-test('C13: estado e humor escolhem as nove seções', () => {
-  const pairs = { working: 'trabalhando', attention: 'pedido', limit: 'limite', focus: 'foco', sleep: 'dormindo' }
-  for (const [state, section] of Object.entries(pairs)) assert.equal(Model.recadoSection(state, 'normal'), section)
-  for (const name of ['animado', 'normal', 'cansado', 'emburrado']) assert.equal(Model.recadoSection('idle', name), name)
-})
-
-test('C14: seção ou dez minutos trocam a frase sem repetição', () => {
-  const sections = { normal: ['A', 'B'] }
-  assert.equal(Model.recadoShouldChange('normal', 'normal', 0, 599999), false)
-  assert.equal(Model.recadoShouldChange('normal', 'normal', 0, 600000), true)
-  assert.equal(Model.recadoShouldChange('normal', 'animado', 0, 60000), true)
-  assert.equal(Model.pickRecado(sections, 'normal', 'A', 0), 'B')
-  assert.equal(Model.pickRecado(sections, 'normal', 'B', 1), 'A')
-})
-
-// Regressão: o recado trocava a cada virada trabalhando/parado e mal dava para ler
-test('recado fica ao menos 1 minuto; pedido e limite trocam na hora', () => {
-  assert.equal(Model.recadoShouldChange('trabalhando', 'normal', 0, 59999), false)
-  assert.equal(Model.recadoShouldChange('normal', 'trabalhando', 0, 60000), true)
-  assert.equal(Model.recadoShouldChange('normal', 'pedido', 0, 1), true)
-  assert.equal(Model.recadoShouldChange('trabalhando', 'limite', 0, 1), true)
-  assert.equal(Model.recadoShouldChange('', 'normal', 0, 1), true)
-})
-
-test('C15: arquivo do usuário substitui o embutido por idioma', () => {
-  assert.deepEqual(Model.chooseRecados('[normal]\nMeu texto', '[normal]\nTexto padrão'), { normal: ['Meu texto'] })
-  assert.deepEqual(Model.chooseRecados(null, '[normal]\nTexto padrão'), { normal: ['Texto padrão'] })
-  assert.deepEqual(Model.chooseRecados('', '[normal]\nTexto padrão'), {})
-})
-
-test('C18: cinco personagens têm três frases por seção e idioma', () => {
-  const sections = ['trabalhando', 'pedido', 'limite', 'foco', 'dormindo', 'animado', 'normal', 'cansado', 'emburrado']
-  for (const character of Object.keys(golden)) for (const lang of ['pt', 'en']) {
-    const text = readFileSync(new URL(`../characters/${character}/recados.${lang}.txt`, import.meta.url), 'utf8')
-    const parsed = Model.parseRecados(text)
-    for (const section of sections) assert.ok(parsed[section]?.length >= 3, `${character}/${lang}/${section}`)
-  }
-})
-
-test('C16: seção vazia não dá frase', () => {
-  assert.equal(Model.pickRecado({}, 'normal', '', 0), '')
-  assert.equal(Model.pickRecado({ normal: [] }, 'normal', '', 0), '')
-})
-
-test('C19: parser ignora comentário, vazio e frase antes de seção', () => {
-  assert.deepEqual(Model.parseRecados('fora\n# comentário\n\n[normal]\nOi\n# outro\nOlá\n'), { normal: ['Oi', 'Olá'] })
 })
 
 test('C20: humor respeita prioridade e limites exatos', () => {
@@ -244,7 +265,7 @@ test('C30: política lista leituras, gravações e remoção', () => {
 
 test('C31: README liga política e descreve formatos', () => {
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
-  for (const term of ['[PRIVACIDADE.md](PRIVACIDADE.md)', 'Custom characters and messages',
-    '<id>.json', 'recados.pt.txt', 'recados.en.txt', 'XDG_CONFIG_HOME'])
+  for (const term of ['[PRIVACIDADE.md](PRIVACIDADE.md)', 'Custom characters',
+    '<id>.json', 'XDG_CONFIG_HOME'])
     assert.ok(readme.includes(term), term)
 })

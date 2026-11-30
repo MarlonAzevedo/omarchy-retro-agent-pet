@@ -17,26 +17,51 @@ Item {
   property color accentColor: "#79bdc5"
   property color warningColor: "#e06a59"
   property int frame: 0
+  readonly property bool wizardStyle: (definition || loadedDefinition) && (definition || loadedDefinition).style === "wizard-cat"
+  readonly property var naturalPalette: width >= 32 || character === "cat" || wizardStyle ? ({
+    computer: { outline: "#735e54", ink: "#24323b", body: "#bda48d", face: "#8ac5c7", accent: "#e3a16f" },
+    cat: { outline: "#100e20", ink: "#171426", body: "#29253f", face: "#fff2a0", accent: "#754397" },
+    robot: { outline: "#435668", ink: "#263746", body: "#9aafba", face: "#84c8ce", accent: "#efb47c" },
+    dog: { outline: "#6d4938", ink: "#302c2a", body: "#ad7957", face: "#eac5a0", accent: "#d98e77" },
+    axolotl: { outline: "#92737e", ink: "#352f3c", body: "#f7d6d4", face: "#fff0e7", accent: "#ca8eaa" }
+  })[wizardStyle ? "cat" : character] || null : null
+  readonly property color paintOutlineColor: naturalPalette ? naturalPalette.outline : outlineColor
+  readonly property color paintInkColor: naturalPalette ? naturalPalette.ink : inkColor
+  readonly property color paintBodyColor: naturalPalette ? naturalPalette.body : bodyColor
+  readonly property color paintFaceColor: naturalPalette ? naturalPalette.face : faceColor
+  readonly property color paintAccentColor: naturalPalette && petState !== "attention" && petState !== "limit" ? naturalPalette.accent : accentColor
   // Falso para pets fora da tela (painel fechado); escondido também não anima
   property bool animate: true
-  readonly property int frameCount: definition && Number(definition.frames) > 0 ? definition.frames : loadedDefinition && Number(loadedDefinition.frames) > 0 ? loadedDefinition.frames : 2
-  readonly property var rows: Model.petRows(petState, frame, definition || loadedDefinition || character, width >= 32, mood)
+  readonly property int frameCount: Math.max(width >= 64 ? 4 : 0, definition && Number(definition.frames) > 0 ? definition.frames : loadedDefinition && Number(loadedDefinition.frames) > 0 ? loadedDefinition.frames : 2)
+  readonly property var rows: Model.petRows(petState, frame, definition || loadedDefinition || character, width >= 64 ? 64 : width >= 32, mood)
   readonly property int gridSize: rows.length
+  readonly property int spriteInset: width >= 64 && (character === "computer" || character === "robot") ? Math.round(Math.min(width, height) / 16) : 0
 
   implicitWidth: 16
   implicitHeight: 16
   clip: true
 
   function pixelColor(pixel) {
-    if (pixel === "O") return outlineColor
-    if (pixel === "E" || pixel === "C") return inkColor
-    if (pixel === "B") return bodyColor
-    if (pixel === "H") return Qt.lighter(bodyColor, 1.18)
-    if (pixel === "S") return Qt.darker(bodyColor, 1.4)
-    if (pixel === "F") return faceColor
-    if (pixel === "G") return Qt.lighter(faceColor, 1.25)
-    if (pixel === "D") return Qt.darker(faceColor, 1.35)
-    if (pixel === "A" || pixel === "Z") return accentColor
+    if (pixel === "O") return paintOutlineColor
+    if (pixel === "E" || pixel === "C") return paintInkColor
+    if (pixel === "B") return paintBodyColor
+    if (pixel === "H") return Qt.lighter(paintBodyColor, 1.18)
+    if (pixel === "S") return Qt.darker(paintBodyColor, 1.4)
+    if (pixel === "T") return Qt.lighter(paintBodyColor, 1.08)
+    if (pixel === "U") return Qt.darker(paintBodyColor, 1.13)
+    if (pixel === "I") return "#ffe548"
+    if (pixel === "J") return "#4d3569"
+    if (pixel === "K") return "#121021"
+    if (pixel === "N") return "#a77862"
+    if (pixel === "P") return "#bca7d0"
+    if (pixel === "Y") return "#edc43b"
+    if (pixel === "F") return paintFaceColor
+    if (pixel === "G") return Qt.lighter(paintFaceColor, 1.25)
+    if (pixel === "D") return Qt.darker(paintFaceColor, 1.35)
+    if (pixel === "R") return Qt.rgba(paintBodyColor.r * 0.65 + warningColor.r * 0.35, paintBodyColor.g * 0.65 + warningColor.g * 0.35, paintBodyColor.b * 0.65 + warningColor.b * 0.35, 1)
+    if (pixel === "V") return Qt.lighter(paintAccentColor, 1.3)
+    if (pixel === "W") return Qt.darker(paintAccentColor, 1.3)
+    if (pixel === "A" || pixel === "Z") return paintAccentColor
     if (pixel === "X") return warningColor
     return "transparent"
   }
@@ -55,7 +80,7 @@ Item {
   }
 
   Timer {
-    interval: root.petState === "working" || root.petState === "celebrate" ? 280 : root.petState === "attention" || root.petState === "limit" ? 420 : 0
+    interval: root.petState === "working" || root.petState === "celebrate" ? 280 : root.petState === "attention" || root.petState === "limit" ? 420 : root.width >= 64 && (root.petState === "focus" || root.petState === "sleep" || root.petState === "petted") ? 650 : 0
     running: interval > 0 && root.animate && root.visible
     repeat: true
     onTriggered: root.frame = (root.frame + 1) % (root.petState === "celebrate" ? Math.max(2, root.frameCount) : root.frameCount)
@@ -67,7 +92,7 @@ Item {
     anchors.fill: parent
     // Sem isso, em escala fracionária (1,25/1,5) a borda de cada pixel mistura com o fundo
     antialiasing: false
-    readonly property var palette: [root.outlineColor, root.inkColor, root.bodyColor, root.faceColor, root.accentColor, root.warningColor]
+    readonly property var palette: [root.paintOutlineColor, root.paintInkColor, root.paintBodyColor, root.paintFaceColor, root.paintAccentColor, root.warningColor]
     onPaletteChanged: requestPaint()
     onWidthChanged: requestPaint()
     onHeightChanged: requestPaint()
@@ -75,16 +100,23 @@ Item {
       var ctx = getContext("2d")
       ctx.clearRect(0, 0, width, height)
       var rows = root.rows, size = root.gridSize, colors = {}
+      var inset = root.spriteInset, drawWidth = width - 2 * inset, drawHeight = height - 2 * inset
       for (var y = 0; y < size; y++) {
-        var top = Math.round(y * height / size), bottom = Math.round((y + 1) * height / size)
-        for (var x = 0; x < size; x++) {
-          var pixel = rows[y].charAt(x)
-          if (pixel === ".") continue
-          if (!(pixel in colors)) colors[pixel] = root.pixelColor(pixel)
-          if (colors[pixel] === "transparent") continue
-          var left = Math.round(x * width / size)
-          ctx.fillStyle = colors[pixel]
-          ctx.fillRect(left, top, Math.round((x + 1) * width / size) - left, bottom - top)
+        var top = inset + Math.round(y * drawHeight / size), bottom = inset + Math.round((y + 1) * drawHeight / size)
+        var start = 0, current = "."
+        for (var x = 0; x <= size; x++) {
+          var pixel = x < size ? rows[y].charAt(x) : "."
+          if (pixel === current) continue
+          if (current !== ".") {
+            if (!(current in colors)) colors[current] = root.pixelColor(current)
+            if (colors[current] !== "transparent") {
+              var left = inset + Math.round(start * drawWidth / size)
+              ctx.fillStyle = colors[current]
+              ctx.fillRect(left, top, inset + Math.round(x * drawWidth / size) - left, bottom - top)
+            }
+          }
+          start = x
+          current = pixel
         }
       }
     }

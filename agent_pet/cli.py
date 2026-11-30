@@ -19,6 +19,8 @@ def valid_character(item, filename):
         return False
     if not isinstance(item.get("name"), dict) or type(item.get("frames")) is not int or not 1 <= item["frames"] <= 4:
         return False
+    if "style" in item and item["style"] != "wizard-cat":
+        return False
     face = item.get("face")
     if not isinstance(face, str) or len(face) != 1 or face not in "OECBFAZX":
         return False

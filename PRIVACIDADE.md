@@ -1,6 +1,6 @@
 # Privacidade
 
-O Retro Agent Pet acompanha eventos locais do Claude Code, do Codex e do Antigravity CLI (`agy`). O código do pet não envia sessões, recados, configurações ou dados de uso para a internet. O painel reaproveita os dados e coletores do widget Agents do Omarchy; consulte também a política do Omarchy para saber como esses coletores obtêm dados de uso e limites.
+O Retro Agent Pet acompanha eventos locais do Claude Code, do Codex e do Antigravity CLI (`agy`). O código do pet não envia sessões, configurações ou dados de uso para a internet. O painel reaproveita os dados e coletores do widget Agents do Omarchy; consulte também a política do Omarchy para saber como esses coletores obtêm dados de uso e limites.
 
 ## O que lê
 
@@ -8,7 +8,7 @@ O Retro Agent Pet acompanha eventos locais do Claude Code, do Codex e do Antigra
 - `~/.local/state/agent-pet/day/<AAAA-MM-DD>.json`: respostas concluídas e segundos de atividade do dia.
 - `~/.local/state/agent-pet/focus.json`: rodada e horário do foco.
 - `~/.config/agent-pet/config.json`: personagem, idioma, agentes ocultos, modo discreto e outras preferências.
-- `characters/` do plugin e `~/.config/agent-pet/characters/`: desenhos e recados. O painel e a CLI respeitam `XDG_CONFIG_HOME` quando definido.
+- `characters/` do plugin e `~/.config/agent-pet/characters/`: desenhos dos personagens. O painel e a CLI respeitam `XDG_CONFIG_HOME` quando definido.
 - Dados locais de uso e limites que o widget Agents do Omarchy já coleta, incluindo os arquivos em `~/.local/state/omarchy/agents/usage/`.
 
 ## O que grava
@@ -22,6 +22,6 @@ O Retro Agent Pet acompanha eventos locais do Claude Code, do Codex e do Antigra
 
 1. Remova o plugin com `omarchy plugin remove io.github.marlonazevedo.agent-pet`.
 2. Remova somente as entradas que executam `pet-hook.py` de `~/.claude/settings.json` e `~/.codex/hooks.json`, e o bloco `retro-agent-pet` de `~/.gemini/config/hooks.json`. As cópias `.bak.<data>` podem ajudar a conferir o conteúdo anterior; não substitua o arquivo inteiro se outros hooks foram adicionados depois.
-3. Apague `~/.local/state/agent-pet/` para remover sessões, totais diários e foco. Apague `~/.config/agent-pet/` para remover preferências, personagens e recados próprios. Se usa `XDG_STATE_HOME` ou `XDG_CONFIG_HOME`, procure as pastas correspondentes nesses diretórios.
+3. Apague `~/.local/state/agent-pet/` para remover sessões, totais diários e foco. Apague `~/.config/agent-pet/` para remover preferências e personagens próprios. Se usa `XDG_STATE_HOME` ou `XDG_CONFIG_HOME`, procure as pastas correspondentes nesses diretórios.
 
 Os arquivos de uso do Omarchy pertencem ao widget Agents e não são apagados ao remover o pet.

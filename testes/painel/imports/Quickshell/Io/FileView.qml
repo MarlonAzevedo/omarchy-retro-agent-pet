@@ -6,12 +6,14 @@ QtObject {
   property bool atomicWrites
   property bool printErrors
   property string contents: ""
+  property int reloadCalls: 0
   signal fileChanged()
   signal loaded()
   signal loadFailed()
   onPathChanged: reload()
   Component.onCompleted: reload()
   function reload() {
+    reloadCalls++
     if (!Quickshell.readFiles || !path) return
     var request = new XMLHttpRequest()
     request.open("GET", path.indexOf("file:") === 0 ? path : "file://" + path, false)

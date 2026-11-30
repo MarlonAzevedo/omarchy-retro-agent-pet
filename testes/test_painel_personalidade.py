@@ -21,6 +21,10 @@ def run_qml(test, function, config_home):
 
 
 class PainelPersonagemTests(unittest.TestCase):
+    def test_home_has_no_message_balloon(self):
+        with tempfile.TemporaryDirectory() as temp:
+            run_qml(self, "test_home_has_no_message_balloon", temp)
+
     def test_c3_real_json(self):
         with tempfile.TemporaryDirectory() as temp:
             characters = Path(temp) / "agent-pet" / "characters"
@@ -31,20 +35,9 @@ class PainelPersonagemTests(unittest.TestCase):
             (characters / "custom.json").write_text(json.dumps(character), encoding="utf-8")
             run_qml(self, "test_choosing_user_character", temp)
 
-    def test_user_recados_size_limit(self):
-        with tempfile.TemporaryDirectory() as temp:
-            folder = Path(temp) / "agent-pet" / "characters" / "computer"
-            folder.mkdir(parents=True)
-            (folder / "recados.pt.txt").write_text("[normal]\nRecado meu\n", encoding="utf-8")
-            run_qml(self, "test_user_recados_size_limit", temp)
-
     def test_petting_gesture(self):
         with tempfile.TemporaryDirectory() as temp:
             run_qml(self, "test_petting_gesture", temp)
-
-    def test_discreet_hides_balloon(self):
-        with tempfile.TemporaryDirectory() as temp:
-            run_qml(self, "test_discreet_hides_balloon", temp)
 
     def test_picker_draws_characters(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -66,6 +59,10 @@ class PainelPersonagemTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             run_qml(self, "test_hidden_pets_stay_still", temp)
 
+    def test_daily_summary_is_not_reloaded_without_change(self):
+        with tempfile.TemporaryDirectory() as temp:
+            run_qml(self, "test_daily_summary_is_not_reloaded_without_change", temp)
+
 
 def read_ppm(path):
     # P6 do Qt: cabeçalho "P6\n<largura> <altura>\n255\n" e RGB
@@ -76,6 +73,25 @@ def read_ppm(path):
 
 
 class PetEscalaTests(unittest.TestCase):
+    def test_computer_and_robot_have_top_padding(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "pets.ppm"
+            env = dict(os.environ, QT_QPA_PLATFORM="offscreen", QML_XHR_ALLOW_FILE_READ="1",
+                       QML_IMPORT_PATH=str(ROOT / "testes" / "painel" / "imports"))
+            result = subprocess.run(["qml6", str(ROOT / "testes" / "painel" / "pet-top-margin.qml"), "--", str(output)],
+                                    env=env, cwd=ROOT, text=True, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            magic, width, height, maxval, pixels = output.read_bytes().split(maxsplit=4)
+            self.assertEqual((magic, int(width), int(height), maxval), (b"P6", 384, 192, b"255"))
+            background = bytes((7, 11, 28))
+            for x_start in (0, 192):
+                self.assertTrue(all(pixels[(y * 384 + x) * 3:(y * 384 + x) * 3 + 3] == background
+                                    for y in range(10) for x in range(x_start, x_start + 192)),
+                                f"Pet em x={x_start} encosta na borda superior")
+                self.assertTrue(any(pixels[(y * 384 + x) * 3:(y * 384 + x) * 3 + 3] != background
+                                    for y in range(30, 160) for x in range(x_start, x_start + 192)),
+                                f"Pet em x={x_start} não apareceu")
+
     # Regressão: em escala fracionária (1,25/1,5) o Canvas misturava a borda do pixel com o fundo
     def test_pet_crisp_on_scaled_screen(self):
         for scale in ("1", "1.25", "1.5", "2"):

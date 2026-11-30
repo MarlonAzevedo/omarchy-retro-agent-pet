@@ -43,15 +43,9 @@ Window {
       panel.acceptDaily({ completed_responses: 51, active_seconds: 0 })
       test.check(panel.petState === "celebrate", "Cruzamento de 50 respostas não disparou fogos")
       panel.petState = "idle"
-      panel.builtinRecadoText = "[animado]\nFrase do pet"
-      test.check(panel.recadoText === "Frase do pet", "Recado não chegou ao Início")
-      panel.userRecadoText = "[animado]\nRecado próprio"
-      test.check(panel.recadoText === "Recado próprio", "Recado do usuário não substituiu o embutido")
-      var balloon = test.find(panel, "recadoBalloon")
       var homePet = test.find(panel, "homePet")
       var barPet = test.find(panel, "barPet")
-      test.check(!!balloon && balloon.visible && !!homePet && !!barPet, "Balão ou pets ausentes")
-      test.check(balloon.parent === homePet.parent && balloon.parent.children.indexOf(balloon) < balloon.parent.children.indexOf(homePet), "Balão não ficou acima do pet")
+      test.check(!!homePet && !!barPet && !test.find(panel, "recadoBalloon"), "Pets ausentes ou balão de frases presente")
       var summary = test.find(panel, "todaySummary")
       test.check(!!summary && summary.text.indexOf("animado") >= 0, "Humor ausente do resumo em português")
       panel.config = { character: "custom", language: "en" }
@@ -65,11 +59,10 @@ Window {
       test.check(panel.petState === "celebrate", "Fim de sessão não mostrou fogos")
       panel.petState = "celebrate"
       panel.config = { character: "custom", language: "pt", discreet: true }
-      test.check(!balloon.visible, "Balão aparece no modo discreto")
       test.check(homePet.petState === "celebrate" && barPet.petState !== "celebrate", "Fogos apareceram na barra discreta")
       panel.config = { character: "custom", language: "pt" }
       test.check(barPet.petState === "celebrate", "Fogos não apareceram na barra normal")
-      if (!test.failed) console.log("Personagem, balão, tempos e modo discreto: passaram")
+      if (!test.failed) console.log("Personagem, tempos e modo discreto: passaram")
       Qt.exit(test.failed ? 1 : 0)
     }
   }

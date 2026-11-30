@@ -48,14 +48,6 @@ Panel {
   readonly property string currentMood: Model.mood(shownSessions, agentLimits, daily, nowMs)
   property var lastCelebration: null
   property var petting: null
-  property var builtinRecadoText: null
-  property var userRecadoText: null
-  property string userRecadoEntry: ""
-  readonly property var recados: Model.chooseRecados(userRecadoText, builtinRecadoText)
-  readonly property string currentRecadoSection: Model.recadoSection(petState, currentMood)
-  property string recadoText: ""
-  property string shownRecadoSection: ""
-  property double recadoChangedAt: 0
   // Nome, versão, autor, licença e link da tela Sobre
   property var manifest: ({})
   property double nowMs: Date.now()
@@ -171,7 +163,6 @@ Panel {
     var path = stateHome + "/agent-pet/day/" + Qt.formatDate(new Date(), "yyyy-MM-dd") + ".json"
     if (dailyFile.path !== path) root.daily = ({ date: "", completed_responses: 0, active_seconds: 0 })
     dailyFile.path = path
-    dailyFile.reload()
   }
   function acceptDaily(next) {
     if (root.dailyObservedPath !== dailyFile.path) {
@@ -184,6 +175,7 @@ Panel {
 
   FileView {
     id: dailyFile
+    objectName: "dailyFile"
     watchChanges: true
     printErrors: false
     onFileChanged: reload()
@@ -195,51 +187,6 @@ Panel {
       catch (error) { root.acceptDaily({ date: "", completed_responses: 0, active_seconds: 0 }) }
     }
     onLoadFailed: root.acceptDaily({ date: "", completed_responses: 0, active_seconds: 0 })
-  }
-  FileView {
-    path: root.builtinCharactersDir + "/" + root.character + "/recados." + root.language + ".txt"
-    watchChanges: true
-    printErrors: false
-    onFileChanged: reload()
-    onLoaded: root.builtinRecadoText = text()
-    onLoadFailed: root.builtinRecadoText = null
-  }
-  // Recados do usuário: lidos só se o find achar um arquivo comum abaixo de 64 KiB; edição muda a chave
-  Process {
-    id: recadoScan
-    objectName: "recadoScan"
-    command: ["find", root.charactersDir + "/" + root.character, "-maxdepth", "1", "-type", "f", "-name", "recados." + root.language + ".txt", "-size", "-64k", "-printf", "%p\\t%s\\t%T@\\n"]
-    stderr: StdioCollector { waitForEnd: true }
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: {
-        var found = Model.characterFiles(text, Model.RECADO_MAX_BYTES, ".txt")[0] || ""
-        if (found !== root.userRecadoEntry) root.userRecadoEntry = found
-      }
-    }
-  }
-  FileView {
-    id: userRecadoFile
-    path: root.userRecadoEntry.split("\t")[0]
-    printErrors: false
-    onLoaded: root.userRecadoText = text()
-    onLoadFailed: root.userRecadoText = null
-  }
-  onUserRecadoEntryChanged: {
-    if (userRecadoEntry) userRecadoFile.reload()
-    else userRecadoText = null
-  }
-  function scanRecados() { if (!recadoScan.running) recadoScan.running = true }
-  onCharacterChanged: { builtinRecadoText = null; userRecadoText = null; userRecadoEntry = ""; shownRecadoSection = ""; recadoText = ""; scanRecados() }
-  onLanguageChanged: { builtinRecadoText = null; userRecadoText = null; userRecadoEntry = ""; shownRecadoSection = ""; recadoText = ""; scanRecados() }
-  onRecadosChanged: { shownRecadoSection = ""; refreshRecado() }
-  onCurrentRecadoSectionChanged: refreshRecado()
-  function refreshRecado() {
-    var section = root.currentRecadoSection
-    if (!Model.recadoShouldChange(root.shownRecadoSection, section, root.recadoChangedAt, root.nowMs) && root.recadoText) return
-    root.recadoText = Model.pickRecado(root.recados, section, root.recadoText, root.nowMs)
-    root.shownRecadoSection = section
-    root.recadoChangedAt = root.nowMs
   }
   FileView {
     path: Qt.resolvedUrl("manifest.json").toString().replace("file://", "")
@@ -351,7 +298,6 @@ Panel {
       root.nowMs = Date.now()
       if (!sessionScan.running) sessionScan.running = true
       root.readDaily()
-      if (Model.recadoShouldChange(root.shownRecadoSection, root.currentRecadoSection, root.recadoChangedAt, root.nowMs)) root.refreshRecado()
     }
   }
   Timer {
@@ -360,8 +306,7 @@ Panel {
     repeat: true
     triggeredOnStart: true
     onTriggered: {
-      if (!characterScan.running) characterScan.running = true
-      root.scanRecados()
+      if ((root.opened || root.characters.length === 0) && !characterScan.running) characterScan.running = true
     }
   }
 
@@ -718,27 +663,6 @@ Panel {
           visible: root.screen === "home"
           Layout.fillWidth: true
           spacing: 12
-          Rectangle {
-            objectName: "recadoBalloon"
-            visible: !root.discreet && root.recadoText !== ""
-            Layout.fillWidth: true
-            Layout.leftMargin: 12
-            Layout.rightMargin: 12
-            implicitHeight: recadoLabel.implicitHeight + 16
-            radius: 8
-            color: Qt.alpha(root.foreground, 0.08)
-            Text {
-              id: recadoLabel
-              anchors.fill: parent
-              anchors.margins: 8
-              text: root.recadoText
-              textFormat: Text.PlainText
-              color: root.foreground
-              font.pixelSize: 12
-              wrapMode: Text.Wrap
-              horizontalAlignment: Text.AlignHCenter
-            }
-          }
           Pet {
             objectName: "homePet"
             animate: root.opened

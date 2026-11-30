@@ -115,43 +115,6 @@ function pettingDetected(previous, x, now, state) {
   return { lastX: x, lastDirection: direction || old.lastDirection, turns: turns, firstAt: old.firstAt, gesture: turns >= 3 }
 }
 
-var RECADO_SECTIONS = ["trabalhando", "pedido", "limite", "foco", "dormindo", "animado", "normal", "cansado", "emburrado"]
-function parseRecados(text) {
-  var result = {}
-  var section = ""
-  String(text || "").split(/\r?\n/).forEach(function(line) {
-    var value = line.trim()
-    if (!value || value.charAt(0) === "#") return
-    var match = value.match(/^\[([^\]]+)\]$/)
-    if (match) { section = RECADO_SECTIONS.indexOf(match[1]) >= 0 ? match[1] : ""; if (section && !result[section]) result[section] = []; return }
-    if (section) result[section].push(value)
-  })
-  return result
-}
-
-function chooseRecados(userText, builtinText) {
-  return parseRecados(userText !== null && userText !== undefined ? userText : builtinText)
-}
-
-function recadoSection(state, currentMood) {
-  var states = { working: "trabalhando", attention: "pedido", limit: "limite", focus: "foco", sleep: "dormindo" }
-  return states[state] || (["idle", "petted", "celebrate"].indexOf(state) >= 0 ? currentMood || "normal" : "")
-}
-
-// Recado fica ao menos 1 min; pedido e limite trocam na hora
-function recadoShouldChange(previous, current, lastAt, now) {
-  if (previous === current) return now - lastAt >= 600000
-  return !previous || current === "pedido" || current === "limite" || now - lastAt >= 60000
-}
-
-function pickRecado(sections, section, previous, seed) {
-  var list = sections && sections[section] || []
-  if (!list.length) return ""
-  var choices = list.length > 1 ? list.filter(function(value) { return value !== previous }) : list
-  if (!choices.length) choices = list
-  return choices[Math.abs(Math.floor(Number(seed) || 0)) % choices.length]
-}
-
 function celebrationTrigger(previous, current) {
   if (!previous || !current || current.state === "attention" || current.state === "limit") return ""
   if (previous.state === "working" && current.state === "idle") return "session"
@@ -302,7 +265,6 @@ function jsonFiles(text) {
 
 // Personagem: linhas "caminho\ttamanho\tdata" do find; tamanho e data na chave recarregam o arquivo editado
 var CHARACTER_MAX_BYTES = 262144
-var RECADO_MAX_BYTES = 65536
 function characterFiles(text, maxBytes, suffix) {
   var limit = maxBytes || CHARACTER_MAX_BYTES
   return String(text || "").split("\n").filter(function(line) {
@@ -425,6 +387,7 @@ function characterFromJson(text, filename) {
   if (!/^[a-z][a-z0-9_-]*$/.test(item.id) || item.id !== fileId) return null
   if (!item.name || typeof item.name !== "object" || Array.isArray(item.name)) return null
   if (!Number.isInteger(item.frames) || item.frames < 1 || item.frames > 4) return null
+  if (item.style !== undefined && item.style !== "wizard-cat") return null
   if (!Array.isArray(item.base) || item.base.length !== 16 ||
       !item.base.every(function(row) { return typeof row === "string" && /^[.OECBFAZX]{16}$/.test(row) })) return null
   function points(value) {
@@ -497,9 +460,309 @@ function matchesWhen(when, state, frame, frames) {
   return true
 }
 
+var WIZARD_CAT_BASE = null
+function wizardCatBase() {
+  if (WIZARD_CAT_BASE) return WIZARD_CAT_BASE
+  var pixels = Array.from({ length: 64 }, function() { return Array(64).fill(".") })
+  function dot(x, y, color) { if (x >= 0 && x < 64 && y >= 0 && y < 64) pixels[y][x] = color }
+  function ellipse(cx, cy, rx, ry, color) {
+    for (var y = Math.max(0, Math.floor(cy - ry)); y <= Math.min(63, Math.ceil(cy + ry)); y++)
+      for (var x = Math.max(0, Math.floor(cx - rx)); x <= Math.min(63, Math.ceil(cx + rx)); x++)
+        if (Math.pow((x - cx) / rx, 2) + Math.pow((y - cy) / ry, 2) <= 1) dot(x, y, color)
+  }
+  function polygon(points, color) {
+    for (var y = 0; y < 64; y++) for (var x = 0; x < 64; x++) {
+      var inside = false
+      for (var a = 0, b = points.length - 1; a < points.length; b = a++) {
+        var p = points[a], q = points[b]
+        if ((p[1] > y) !== (q[1] > y) && x < (q[0] - p[0]) * (y - p[1]) / (q[1] - p[1]) + p[0]) inside = !inside
+      }
+      if (inside) dot(x, y, color)
+    }
+  }
+  function line(x1, y1, x2, y2, color) {
+    var steps = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1))
+    for (var i = 0; i <= steps; i++) dot(Math.round(x1 + (x2 - x1) * i / steps), Math.round(y1 + (y2 - y1) * i / steps), color)
+  }
+  line(49, 52, 56, 58, "O"); line(56, 58, 60, 55, "O"); line(50, 52, 56, 57, "B")
+  polygon([[17, 41], [47, 41], [56, 62], [8, 62]], "O")
+  polygon([[19, 43], [45, 43], [52, 60], [12, 60]], "A")
+  for (var hem = 13; hem < 52; hem++) dot(hem, 60, "Y")
+  ellipse(32, 52, 15, 13, "O"); ellipse(32, 51, 13, 11, "B")
+  ellipse(23, 59, 6, 4, "O"); ellipse(41, 59, 6, 4, "O")
+  ellipse(23, 58, 4, 3, "H"); ellipse(41, 58, 4, 3, "H")
+  polygon([[13, 31], [15, 18], [23, 25], [25, 34]], "O")
+  polygon([[39, 34], [41, 25], [49, 18], [51, 31]], "O")
+  polygon([[16, 28], [17, 22], [22, 27], [22, 32]], "J")
+  polygon([[42, 32], [42, 27], [47, 22], [48, 28]], "J")
+  ellipse(32, 33, 20, 16, "O"); ellipse(32, 32, 18, 14, "B")
+  ellipse(32, 37, 16, 9, "S"); ellipse(32, 30, 16, 11, "B")
+  polygon([[17, 46], [27, 47], [32, 52], [21, 53]], "A")
+  polygon([[47, 46], [37, 47], [32, 52], [43, 53]], "A")
+  line(20, 51, 31, 55, "Y"); line(44, 51, 33, 55, "Y")
+  ellipse(32, 51, 3, 3, "Y")
+  dot(32, 49, "G"); dot(30, 53, "Y")
+  ellipse(32, 39, 3, 2, "N")
+  dot(30, 42, "K"); dot(34, 42, "K")
+  line(17, 39, 9, 38, "P"); line(17, 41, 9, 43, "P")
+  line(47, 39, 55, 38, "P"); line(47, 41, 55, 43, "P")
+  polygon([[18, 23], [19, 11], [16, 8], [25, 2], [32, 5], [39, 13], [46, 23]], "O")
+  polygon([[21, 21], [22, 11], [20, 8], [26, 4], [32, 7], [38, 14], [43, 21]], "A")
+  polygon([[22, 10], [26, 4], [32, 7], [29, 10]], "V")
+  polygon([[38, 14], [43, 21], [34, 21]], "W")
+  polygon([[20, 19], [43, 19], [45, 23], [17, 23]], "W")
+  ellipse(25, 21, 2, 2, "Y")
+  polygon([[5, 27], [13, 22], [48, 21], [59, 25], [57, 29], [42, 27], [22, 29]], "O")
+  polygon([[9, 26], [18, 23], [48, 23], [55, 25], [53, 27], [23, 27]], "A")
+  line(13, 26, 49, 25, "V")
+  WIZARD_CAT_BASE = pixels.map(function(row) { return row.join("") })
+  return WIZARD_CAT_BASE
+}
+
+function wizardCatRows(state, frame, mood, size) {
+  var pixels = wizardCatBase().map(function(row) { return row.split("") })
+  var phase = ((Number(frame) % 4) + 4) % 4
+  function dot(x, y, color) { if (x >= 0 && x < 64 && y >= 0 && y < 64) pixels[y][x] = color }
+  function block(x, y, width, height, color) {
+    for (var by = y; by < y + height; by++) for (var bx = x; bx < x + width; bx++) dot(bx, by, color)
+  }
+  function eye(cx, cy) {
+    if (state === "sleep" || state === "focus" || mood === "cansado" && state === "idle") {
+      for (var x = cx - 5; x <= cx + 5; x++) dot(x, cy, "P")
+      return
+    }
+    for (var y = cy - 5; y <= cy + 5; y++) for (var x = cx - 6; x <= cx + 6; x++) {
+      var distance = Math.pow((x - cx) / 6, 2) + Math.pow((y - cy) / 5, 2)
+      if (distance <= 1) dot(x, y, "I")
+    }
+    for (var y = cy - 3; y <= cy + 3; y++) for (var x = cx - 1; x <= cx + 1; x++) dot(x, y, "K")
+    dot(cx - 3, cy - 3, "G"); dot(cx - 2, cy - 3, "G")
+  }
+  eye(23, 34); eye(41, 34)
+  if (state === "attention") {
+    block(53 - phase * 3, 6, 2, 5, "X")
+    block(53 - phase * 3, 13, 2, 2, "X")
+  } else if (state === "limit") {
+    block(4 + phase * 3, 7, 3, 3, "X")
+    block(54 - phase * 3, 12, 2, 3, "X")
+  } else if (state === "working") {
+    block(4 + phase * 3, 9, 3, 3, "Y")
+    block(56 - phase * 3, 14, 2, 2, "V")
+  } else if (state === "petted") {
+    block(4 + phase * 2, 7, 3, 3, "X")
+    block(55 - phase * 2, 11, 3, 3, "X")
+  } else if (state === "celebrate") {
+    block(4 + phase * 3, 7, 3, 3, "Y")
+    block(55 - phase * 3, 11, 3, 3, "A")
+  } else if (state === "done") {
+    block(53 - phase * 3, 6, 3, 3, "Y")
+  } else if (state === "focus") {
+    block(54 - phase * 2, 11, 3, 3, "V")
+  } else if (state === "sleep") {
+    block(53 - phase * 2, 8, 3, 3, "P")
+  } else if (mood === "animado") {
+    block(6, 13, 3, 3, "Y")
+  } else if (mood === "emburrado") {
+    block(18, 28, 9, 2, "W")
+    block(37, 28, 9, 2, "W")
+  }
+  if (state !== "idle") dot(phase * 2 + 1, 1, "Y")
+  if (size !== 64) {
+    var reduced = []
+    var ratio = 64 / size
+    for (var smallY = 0; smallY < size; smallY++) {
+      var line = ""
+      for (var smallX = 0; smallX < size; smallX++) {
+        var counts = {}, chosen = ".", best = 0
+        for (var oy = 0; oy < ratio; oy++) for (var ox = 0; ox < ratio; ox++) {
+          var pixel = pixels[smallY * ratio + oy][smallX * ratio + ox]
+          counts[pixel] = (counts[pixel] || 0) + 1
+          if (counts[pixel] > best || counts[pixel] === best && chosen === "." && pixel !== ".") {
+            chosen = pixel
+            best = counts[pixel]
+          }
+        }
+        line += chosen
+      }
+      reduced.push(line)
+    }
+    if (size === 16) {
+      var marks = {
+        working: [[1, 2, "Y"]], attention: [[14, 2, "X"]],
+        limit: [[1, 2, "X"], [14, 2, "X"]], done: [[14, 3, "Y"]],
+        focus: [[14, 3, "V"]], sleep: [[14, 3, "P"]],
+        petted: [[1, 3, "X"]], celebrate: [[1, 3, "Y"], [14, 3, "Y"]]
+      }
+      var markers = marks[state] || (mood === "animado" ? [[1, 3, "Y"]] : [])
+      var smallPixels = reduced.map(function(row) { return row.split("") })
+      markers.forEach(function(marker) {
+        var x = marker[0] === 1 && phase % 2 ? 2 : marker[0] === 14 && phase % 2 ? 13 : marker[0]
+        smallPixels[marker[1]][x] = marker[2]
+      })
+      return smallPixels.map(function(row) { return row.join("") })
+    }
+    return reduced
+  }
+  return pixels.map(function(row) { return row.join("") })
+}
+
+function upscalePet(rows, state, frame, character) {
+  var pixels = Array.from({ length: 64 }, function() { return Array(64).fill(".") })
+  for (var y = 0; y < 32; y++) for (var x = 0; x < 32; x++) {
+    var center = rows[y].charAt(x)
+    var top = y > 0 ? rows[y - 1].charAt(x) : center
+    var left = x > 0 ? rows[y].charAt(x - 1) : center
+    var right = x < 31 ? rows[y].charAt(x + 1) : center
+    var bottom = y < 31 ? rows[y + 1].charAt(x) : center
+    pixels[y * 2][x * 2] = top !== bottom && left !== right && left === top ? left : center
+    pixels[y * 2][x * 2 + 1] = top !== bottom && left !== right && top === right ? right : center
+    pixels[y * 2 + 1][x * 2] = top !== bottom && left !== right && left === bottom ? left : center
+    pixels[y * 2 + 1][x * 2 + 1] = top !== bottom && left !== right && bottom === right ? right : center
+  }
+  for (var y = 1; y < 31; y++) for (var x = 1; x < 31; x++) {
+    var color = rows[y].charAt(x)
+    if (color !== "B" && color !== "F") continue
+    if (rows[y - 1].charAt(x) === "O" || rows[y].charAt(x - 1) === "O")
+      pixels[y * 2][x * 2] = color === "B" ? "H" : "G"
+    if (rows[y + 1].charAt(x) === "O" || rows[y].charAt(x + 1) === "O")
+      pixels[y * 2 + 1][x * 2 + 1] = color === "B" ? "S" : "D"
+  }
+  for (var y = 17; y < 39; y++) for (var x = 12; x < 52; x++) {
+    if (pixels[y][x] === "B" && y < 21 && x < 44) pixels[y][x] = "H"
+    else if (pixels[y][x] === "B" && y > 36 && x > 20) pixels[y][x] = "S"
+  }
+  if (character.id === "axolotl") {
+    for (var foreheadY = 16; foreheadY < 22; foreheadY++) for (var foreheadX = 16; foreheadX < 48; foreheadX++)
+      if (pixels[foreheadY][foreheadX] === "H") pixels[foreheadY][foreheadX] = "B"
+  }
+  if (character.id === "axolotl" || character.id === "cat" || character.id === "dog") {
+    for (var side = 0; side < 2; side++) {
+      var cheekX = side ? 47 : 17
+      for (var cy = 31; cy <= 34; cy++) for (var cx = cheekX - 4; cx <= cheekX + 4; cx++) {
+        var distance = Math.pow((cx - cheekX) / 4, 2) + Math.pow((cy - 32.5) / 2, 2)
+        if (distance <= 1 && (pixels[cy][cx] === "B" || pixels[cy][cx] === "A" || pixels[cy][cx] === "H")) pixels[cy][cx] = "R"
+      }
+    }
+  }
+  if (character.id === "axolotl") {
+    for (var gy = 6; gy < 37; gy++) for (var gx = 0; gx < 64; gx++) {
+      if (gx > 15 && gx < 48 || pixels[gy][gx] !== "A") continue
+      pixels[gy][gx] = gy < 18 ? "V" : gy > 27 ? "W" : "A"
+    }
+  }
+  for (var ty = 13; ty < 60; ty++) for (var tx = 8; tx < 56; tx++) {
+    if (pixels[ty][tx] !== "B") continue
+    if ((character.id === "cat" && ty >= 40) || character.id === "dog") {
+      if ((tx * 17 + ty * 29) % 47 === 0) pixels[ty][tx] = "T"
+      else if ((tx * 23 + ty * 11) % 53 === 0) pixels[ty][tx] = "U"
+    } else if (character.id === "robot" && tx > 17 && tx < 23 && ty > 38 && ty < 54) pixels[ty][tx] = "T"
+    else if (character.id === "computer" && tx > 15 && tx < 49 && ty > 42 && ty < 45) pixels[ty][tx] = "U"
+  }
+  if (character.id === "cat" || character.id === "axolotl") {
+    var eyeStarts = character.id === "cat" ? [12, 44] : [18, 38]
+    eyeStarts.forEach(function(left) {
+      var darkPixels = 0
+      for (var ey = 24; ey < 32; ey++) for (var ex = left; ex < left + 8; ex++)
+        if (pixels[ey][ex] === "E") darkPixels++
+      if (darkPixels < 20) return
+      for (var ey = 24; ey < 32; ey++) for (var ex = left; ex < left + 8; ex++) {
+        if (pixels[ey][ex] === "E" || pixels[ey][ex] === "G") pixels[ey][ex] = "B"
+        var dx = ex - left - 3.5, dy = ey - 27.5
+        if (dx * dx + dy * dy <= 14)
+          pixels[ey][ex] = character.id === "cat" && dx * dx + dy * dy > 5 ? "I" : "E"
+      }
+      pixels[25][left + 2] = "G"
+      pixels[26][left + 2] = "G"
+    })
+  } else character.eyes.forEach(function(point) {
+    var eyeX = point[0] * 4 + 1, eyeY = point[1] * 4 + 1
+    if (pixels[eyeY][eyeX] === "E") pixels[eyeY][eyeX] = "G"
+  })
+  if (character.id === "cat") {
+    for (var muzzleY = 33; muzzleY < 41; muzzleY++) for (var muzzleX = 23; muzzleX < 41; muzzleX++) {
+      var mx = (muzzleX - 31.5) / 9, my = (muzzleY - 36.5) / 4
+      if (mx * mx + my * my <= 1 && "BHSTU".indexOf(pixels[muzzleY][muzzleX]) >= 0) pixels[muzzleY][muzzleX] = "F"
+    }
+    for (var hatY = 2; hatY < 12; hatY++) {
+      var hatLeft = hatY < 5 ? 23 : hatY < 9 ? 20 : 17
+      var hatRight = hatY < 5 ? 41 : hatY < 9 ? 44 : 47
+      for (var hatX = hatLeft; hatX <= hatRight; hatX++) pixels[hatY][hatX] = hatY >= 9 ? "Y" : hatX < hatLeft + 3 ? "J" : "K"
+    }
+    for (var brimY = 11; brimY < 15; brimY++) for (var brimX = 5 + (brimY - 11) * 2; brimX < 59 - (brimY - 11) * 2; brimX++)
+      pixels[brimY][brimX] = brimY === 14 ? "J" : "K"
+    for (var feather = 0; feather < 11; feather++) {
+      var featherX = 46 + feather, featherY = 10 - Math.floor(feather * 0.8)
+      pixels[featherY][featherX] = "Y"
+      pixels[featherY][featherX + 1] = "G"
+    }
+    for (var bootY = 55; bootY < 62; bootY++) for (var bootX = 13; bootX < 52; bootX++) {
+      if (bootX > 28 && bootX < 36) continue
+      if ("BHSTU".indexOf(pixels[bootY][bootX]) >= 0)
+        pixels[bootY][bootX] = bootY === 55 ? "Y" : bootY === 56 ? "J" : "K"
+    }
+    for (var beltX = 23; beltX < 41; beltX++) if (pixels[49][beltX] !== ".") pixels[49][beltX] = beltX >= 30 && beltX <= 34 ? "Y" : "K"
+  }
+  if (character.id === "robot") {
+    for (var antennaY = 0; antennaY < 8; antennaY++) for (var antennaX = 25; antennaX < 40; antennaX++) pixels[antennaY][antennaX] = "."
+    var antennaColor = state === "attention" || state === "limit" ? "X" : state === "working" && Number(frame) % 2 ? "G" : "A"
+    for (var antennaRow = 3; antennaRow <= 6; antennaRow++) {
+      var halfWidth = [2, 4, 5, 4][antennaRow - 3]
+      for (var antennaColumn = 32 - halfWidth; antennaColumn <= 32 + halfWidth; antennaColumn++)
+        pixels[antennaRow][antennaColumn] = antennaRow === 3 || antennaColumn === 32 - halfWidth || antennaColumn === 32 + halfWidth ? "O" : antennaColor
+    }
+    for (var stemY = 7; stemY <= 9; stemY++) for (var stemX = 30; stemX <= 34; stemX++)
+      pixels[stemY][stemX] = stemX === 30 || stemX === 34 ? "O" : "B"
+  }
+  var step = ((Number(frame) % 4) + 4) % 4
+  var dx = state === "attention" || state === "limit" ? [-1, 0, 1, 0][step] : 0
+  var dy = state === "working" || state === "celebrate" ? [0, -1, 0, 1][step] : 0
+  if (dx || dy) {
+    var shifted = Array.from({ length: 64 }, function() { return Array(64).fill(".") })
+    for (var py = 0; py < 64; py++) for (var px = 0; px < 64; px++) {
+      var nx = px + dx, ny = py + dy
+      if (nx >= 0 && nx < 64 && ny >= 0 && ny < 64) shifted[ny][nx] = pixels[py][px]
+    }
+    pixels = shifted
+  }
+  function mark(x, y, color) {
+    if (x >= 0 && x < 64 && y >= 0 && y < 64 && pixels[y][x] === ".") pixels[y][x] = color
+  }
+  if (state === "working") {
+    for (var i = 0; i <= step; i++) mark(53 + i, 8 + step, "A")
+    mark(49 - step, 12, "G")
+  } else if (state === "attention" || state === "limit") {
+    var color = state === "attention" ? "X" : "Z"
+    mark(4 + step * 2, 5, color)
+    mark(59 - step * 2, 5, color)
+    mark(5 + step * 2, 6, color)
+    mark(58 - step * 2, 6, color)
+  } else if (state === "focus") {
+    mark(54 - step, 7, "A")
+    mark(55 - step, 7, "A")
+    mark(54 - step, 8, "G")
+  } else if (state === "sleep") {
+    mark(51 - step, 5 + step, "Z")
+    mark(52 - step, 5 + step, "Z")
+  } else if (state === "petted") {
+    mark(5 + step, 4, "A")
+    mark(6 + step, 4, "A")
+    mark(5 + step, 5, "X")
+  } else if (state === "celebrate" || state === "done") {
+    mark(3 + step * 2, 3, "A")
+    mark(60 - step * 2, 5, "X")
+    mark(5 + step, 7, "G")
+  }
+  if (state !== "idle") pixels[1][2 + step * 3] = state === "attention" || state === "limit" ? "X" : "A"
+  return pixels.map(function(row) { return row.join("") })
+}
+
 function petRows(state, frame, character, detailed, mood) {
   var item = characterDefinition(character)
-  if (!item) return Array.from({ length: detailed ? 32 : 16 }, function() { return ".".repeat(detailed ? 32 : 16) })
+  if (!item) {
+    var size = detailed === 64 ? 64 : detailed ? 32 : 16
+    return Array.from({ length: size }, function() { return ".".repeat(size) })
+  }
+  if (item.style === "wizard-cat") return wizardCatRows(state, frame, mood, detailed === 64 ? 64 : detailed ? 32 : 16)
   var phase = Number(frame) % item.frames || 0
   var rows = item.base.slice()
   function pixel(x, y, value) { rows[y] = rows[y].slice(0, x) + value + rows[y].slice(x + 1) }
@@ -577,5 +840,6 @@ function petRows(state, frame, character, detailed, mood) {
       })
     }
   }
-  return pixels.map(function(row) { return row.join("") })
+  var detailedRows = pixels.map(function(row) { return row.join("") })
+  return detailed === 64 ? upscalePet(detailedRows, state, frame, item) : detailedRows
 }

@@ -26,6 +26,13 @@ Item {
     name: "PersonalidadeDoPet"
     when: windowShown && loader.status === Loader.Ready
 
+    function test_home_has_no_message_balloon() {
+      var panel = loader.item
+      panel.screen = "home"
+      verify(!test.find(panel, "recadoBalloon"), "Balão de frases ainda aparece no Início")
+      verify(!test.find(panel, "recadoScan"), "Painel ainda procura arquivos de frases")
+    }
+
     function test_choosing_user_character() {
       var configHome = StandardPaths.writableLocation(StandardPaths.GenericConfigLocation)
       Quickshell.envOverrides = { XDG_CONFIG_HOME: configHome }
@@ -57,6 +64,9 @@ Item {
       mouseClick(button, button.width / 2, button.height / 2)
       compare(panel.config.character, "custom")
       compare(panel.character, "custom")
+      var preview = test.find(panel, "preview-custom")
+      verify(preview.rows.join("").indexOf("I") >= 0, "Cópia do gato perdeu os olhos amarelos")
+      verify(Qt.colorEqual(preview.paintBodyColor, "#29253f"), "Cópia do gato perdeu a pelagem escura")
     }
 
     function test_petting_gesture() {
@@ -73,44 +83,6 @@ Item {
       mouseMove(area, 80, 20)
       mouseMove(area, 20, 20)
       compare(panel.petState, "petted")
-    }
-
-    function test_discreet_hides_balloon() {
-      var panel = loader.item
-      panel.usageRecords = [{ id: "claude", todayPrompts: 1, limits: [] }]
-      panel.screen = "home"
-      panel.config = { language: "pt", discreet: false }
-      panel.daily = { completed_responses: 0, active_seconds: 0 }
-      panel.builtinRecadoText = "[normal]\nOi"
-      var balloon = test.find(panel, "recadoBalloon")
-      verify(!!balloon, "Balão ausente")
-      verify(balloon.visible, "Balão deveria aparecer com recado")
-      panel.config = { language: "pt", discreet: true }
-      verify(!balloon.visible, "Modo discreto deveria ocultar o balão")
-    }
-
-    // Regressão (#14507): recados do usuário também passam pelo limite de tamanho antes da leitura
-    function test_user_recados_size_limit() {
-      var configHome = StandardPaths.writableLocation(StandardPaths.GenericConfigLocation)
-      Quickshell.envOverrides = { XDG_CONFIG_HOME: configHome }
-      Quickshell.readFiles = true
-      loader.active = false
-      loader.active = true
-      tryCompare(loader, "status", Loader.Ready)
-      var panel = loader.item
-      panel.config = { character: "computer", language: "pt" }
-      var scan = test.find(panel, "recadoScan")
-      verify(!!scan, "Busca de recados ausente")
-      compare(scan.command[1], configHome + "/agent-pet/characters/computer")
-      verify(scan.command.indexOf("-type") > 0 && scan.command[scan.command.indexOf("-type") + 1] === "f", "find sem -type f")
-      verify(scan.command.indexOf("-size") > 0 && scan.command[scan.command.indexOf("-size") + 1] === "-64k", "find sem limite de tamanho")
-      var path = configHome + "/agent-pet/characters/computer/recados.pt.txt"
-      scan.stdout.text = path + "\t30\t1\n"
-      scan.stdout.streamFinished()
-      tryVerify(function() { return String(panel.userRecadoText || "").indexOf("Recado meu") >= 0 })
-      scan.stdout.text = path + "\t999999999\t2\n"
-      scan.stdout.streamFinished()
-      tryCompare(panel, "userRecadoText", null)
     }
 
     // Regressão: prévias do seletor apareciam vazias
@@ -133,6 +105,13 @@ Item {
       })
       var drawn = panel.characters.map(function(item) { return test.find(panel, "preview-" + item.id).rows.join("") })
       compare(drawn.filter(function(rows, i) { return drawn.indexOf(rows) === i }).length, drawn.length, "Prévias repetem o mesmo desenho")
+      compare(test.find(panel, "homePet").gridSize, 64, "Pet do painel deveria usar 64×64")
+      compare(test.find(panel, "preview-computer").gridSize, 32, "Prévia pequena deveria manter 32×32")
+      verify(!Qt.colorEqual(test.find(panel, "preview-cat").paintBodyColor, test.find(panel, "preview-dog").paintBodyColor), "Gato e cachorro perderam as cores próprias")
+      verify(Qt.colorEqual(test.find(panel, "preview-cat").paintBodyColor, "#29253f"), "Gato perdeu a pelagem escura")
+      verify(test.find(panel, "preview-cat").rows.join("").indexOf("I") >= 0, "Gato perdeu os olhos amarelos")
+      verify(Qt.colorEqual(test.find(panel, "preview-axolotl").paintBodyColor, "#f7d6d4"), "Axolote perdeu a pele clara")
+      verify(Qt.colorEqual(test.find(panel, "homePet").paintBodyColor, "#bda48d"), "Computador perdeu a paleta natural")
     }
 
     // Regressão: limite de um agente deixava o pet em alerta com outro selecionado
@@ -213,6 +192,16 @@ Item {
       panel.opened = true
       tryVerify(function() { return homeSpy.count > 0 }, 2000, "Pet do Início não anima com o painel aberto")
       compare(previewSpy.count, 0, "Prévia anima fora da tela Agentes")
+    }
+
+    function test_daily_summary_is_not_reloaded_without_change() {
+      var panel = loader.item
+      var dailyFile = test.find(panel, "dailyFile")
+      verify(!!dailyFile, "Arquivo do resumo diário ausente")
+      panel.readDaily()
+      var calls = dailyFile.reloadCalls
+      panel.readDaily()
+      compare(dailyFile.reloadCalls, calls, "Resumo diário relido sem alteração")
     }
 
     // Regressão: abrir o painel só atualizava limites e segurava tokens no cache de 15 min

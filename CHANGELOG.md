@@ -6,6 +6,33 @@ All notable changes to Retro Agent Pet are documented here. The format is based 
 
 ## [Unreleased]
 
+### Changed
+
+- Removed the pet's message balloon and its message-file scans from Home.
+- Computer and ET now render with inner padding so their top pixels and animation
+  effects stay clear of the panel edge.
+- The ET antenna tip is rounded and moved below the sprite edge while the
+  Computer keeps its approved artwork.
+- Home pets now render at 64×64 with edge-aware outlines, richer shading,
+  character details such as cheeks and axolotl gills, and four visual phases
+  for work, permission requests, limits, focus, sleep, petting and celebrations.
+  The built-in pets have individual natural color palettes and subtle fur,
+  skin or metal texture while retaining crisp pixel edges.
+- The Axolotl keeps its round eyes and mouth details without a bright stripe
+  across the forehead. The Cat has black fur, round yellow eyes, a pointed
+  purple hat and cape, whiskers and gold trim, with matching 16×16 and 32×32
+  previews. A copied `cat.json` keeps this style. Existing custom character
+  files continue to work.
+- The Canvas paints adjacent pixels of the same color as a single horizontal
+  run to limit drawing work at the higher resolution.
+
+### Fixed
+
+- The panel no longer reloads the daily summary every second or scans character
+  files repeatedly while closed.
+- The documented screenshot command now allows reading local character files,
+  and the renderer fails if the pets did not load.
+
 ## [0.10.1] - 2026-11-30
 
 ### Fixed

@@ -2,6 +2,7 @@
   "id": "cat",
   "name": {"pt": "Gato", "en": "Cat"},
   "frames": 2,
+  "style": "wizard-cat",
   "base": [
     "................",
     "..OO........OO..",

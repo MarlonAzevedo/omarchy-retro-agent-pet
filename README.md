@@ -23,7 +23,9 @@ A small menu at the bottom of the panel switches between the screens below (name
 in Portuguese here; in English they are Home, Sessions, Limits, Usage, Request,
 Agents and About). All screens share a 320 × 560 px panel (clamped to the
 available screen space). The bottom menu stays in place while long lists scroll;
-the home pet is larger and keeps its square proportions:
+the home pet is larger and keeps its square proportions. It renders at 64×64
+with refined outlines, character details, natural colors and four phases for
+active actions; the character picker uses 32×32 and the bar uses 16×16:
 
 - **Início** — the pet, one circular gauge per usage window of the selected
   agent (Claude Code 5h/7d, Codex 30d) and today's completed replies and active
@@ -32,11 +34,9 @@ the home pet is larger and keeps its square proportions:
   you focus and a notification marks each step. The timer lives in
   `~/.local/state/agent-pet/focus.json`, so it keeps running with the panel
   closed or the shell restarted. Move the pointer back and forth over the pet
-  to pet it. Its face and message reflect today's activity; each message stays
-  at least a minute and changes with the state (a permission request or limit
-  right away) or after ten minutes. Fireworks mark a completed session,
+  to pet it. Its face reflects today's activity. Fireworks mark a completed session,
   the end of a focus timer and each 25 completed replies. Discreet mode keeps
-  fireworks off the bar icon and hides the message. Only the selected agent's
+  fireworks off the bar icon. Only the selected agent's
   limits put the pet in the limit state; pick another agent and it calms down.
 - **Sessões** — one card per session: project, agent, current activity
   (`Editando Hero.tsx`, `Bash · npm test`) and how long it has been running.
@@ -149,7 +149,7 @@ tool name and folder.
 | `focus_rounds` | `4` | Focus rounds per timer started from the panel. |
 | `character` | `"computer"` | Any valid character id from the plugin or your character folder; shared by the panel and CLI. |
 
-## Custom characters and messages
+## Custom characters
 
 Copy a built-in file from `characters/` as a starting point to
 `~/.config/agent-pet/characters/<id>.json` (or the corresponding `XDG_CONFIG_HOME` path).
@@ -159,16 +159,13 @@ and optional `overlays` and `detail` arrays. The 16×16 pixel alphabet is
 `.OECBFAZX`; `detail` also accepts `HSGD` for the 32×32 version. An overlay
 replaces named rows when its `when` object matches `state`, `frame`, `phase` or
 `awake`. A detail entry draws `[x, y, "pixels"]` lines in the 32×32 image.
+The panel derives its 64×64 sprite from those rows, so existing custom
+characters gain the higher resolution without changing their files.
 Invalid files are ignored, and so are links, special files and files over 256 KiB.
 Built-in characters win when ids are repeated.
-
-Messages live in `characters/<id>/recados.pt.txt` and `recados.en.txt`. Put one
-phrase per line under `[trabalhando]`, `[pedido]`, `[limite]`, `[foco]`,
-`[dormindo]`, `[animado]`, `[normal]`, `[cansado]` or `[emburrado]`.
-Blank lines and `#` comments are ignored. Your files at
-`~/.config/agent-pet/characters/<id>/recados.<pt|en>.txt` replace the matching
-language's built-in file; files over 64 KiB are ignored. The balloon appears on
-Início and is hidden in discreet mode.
+The built-in Cat uses the optional `"style": "wizard-cat"` preset. Copying
+`cat.json` and changing its id keeps the same pixel art and colors; remove
+`style` to edit its `base`, `overlays` and `detail` pixels directly.
 
 ## Command line
 
@@ -215,7 +212,7 @@ python3 -B -m unittest discover -s testes -t .
 node testes/model.test.mjs
 QT_FORCE_STDERR_LOGGING=1 QT_QPA_PLATFORM=offscreen qml6 -I testes/painel/imports testes/painel/alignment.qml
 QT_FORCE_STDERR_LOGGING=1 QT_QPA_PLATFORM=offscreen qml6 -I testes/painel/imports testes/painel/robot-animation.qml
-QT_QPA_PLATFORM=offscreen qml6 -I testes/painel/imports testes/painel/render.qml -- /tmp/agent-pet-render
+QML_XHR_ALLOW_FILE_READ=1 QT_QPA_PLATFORM=offscreen qml6 -I testes/painel/imports testes/painel/render.qml -- /tmp/agent-pet-render
 ```
 
 The last command renders every panel screen with test data, outside the shell.

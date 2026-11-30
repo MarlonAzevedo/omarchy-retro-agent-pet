@@ -8,7 +8,7 @@ Window {
   width: 400; height: 700; visible: true; color: "#000"
   Loader { id: loader; source: "../../Panel.qml" }
   // "tela@agente" escolhe o agente dos gráficos; "tela#foco" mostra um foco em andamento
-  property var screens: ["home", "sessions", "limits", "attention", "agents", "home@codex", "limits@codex", "usage", "usage@codex", "about", "home#foco", "home!en", "agents!en", "attention!en", "home~cat", "home~robot", "home~dog", "home~axolotl", "agents~dog", "agents~axolotl", "agents!en~robot", "sessions@many"]
+  property var screens: ["home", "sessions", "limits", "attention", "agents", "home@codex", "limits@codex", "usage", "usage@codex", "about", "home#foco", "home!en", "agents!en", "attention!en", "home~cat", "home~robot", "home~dog", "home~axolotl", "agents~dog", "agents~axolotl", "agents!en~robot", "sessions@many", "home~computer#idle", "home~cat#idle", "home~robot#idle", "home~dog#idle", "home~axolotl#idle"]
   readonly property string outDir: Qt.application.arguments[Qt.application.arguments.length - 1]
   property int step: 0
   // Últimos 7 dias terminando hoje
@@ -52,7 +52,7 @@ Window {
         p.manifest = ({ name: "Retro Agent Pet", version: "0.3.0", author: "Marlon Azevedo", license: "MIT", homepage: "https://github.com/MarlonAzevedo/omarchy-retro-agent-pet" })
         p.daily = ({ completed_responses: 12, active_seconds: 5400 })
         p.hooksState = "missing"
-        // Personagens e recados vêm dos JSON reais; o Process de teste não roda o find
+        // Personagens vêm dos JSON reais; o Process de teste não roda o find
         Quickshell.readFiles = true
         var scan = w.findNamed(p, "characterScan")
         scan.stdout.text = ["computer", "cat", "robot", "dog", "axolotl"].map(function(id) {
@@ -65,23 +65,27 @@ Window {
       if (index >= w.screens.length) { t.stop(); Qt.quit(); return }
       var focused = w.screens[index].indexOf("#foco") >= 0
       var english = w.screens[index].indexOf("!en") >= 0
-      var character = w.screens[index].split("~")[1] || "computer"
-      var parts = w.screens[index].split("~")[0].replace("#foco", "").replace("!en", "").split("@")
+      var character = (w.screens[index].split("~")[1] || "computer").replace("#idle", "")
+      var parts = w.screens[index].split("~")[0].replace("#foco", "").replace("#idle", "").replace("!en", "").split("@")
       if (w.step % 2 === 0) {
         p.screen = parts[0]
         p.config = ({ hidden_agents: ["fireworks"], language: english ? "en" : "pt", character: character })
-        p.selectedAgent = parts[1] || ""
-        // Leitura real do dia falha fora do shell e zeraria o resumo; o stub síncrono apaga o recado ao trocar o personagem
-        p.daily = ({ completed_responses: 12, active_seconds: 5400 })
-        var recados = new XMLHttpRequest()
-        recados.open("GET", "file://" + p.builtinCharactersDir + "/" + character + "/recados." + (english ? "en" : "pt") + ".txt", false)
-        recados.send()
-        p.builtinRecadoText = recados.responseText
+        p.selectedAgent = parts[1] || (w.screens[index].indexOf("#idle") >= 0 ? "codex" : "")
+        // Leitura real do dia falha fora do shell e zeraria o resumo
+        p.daily = w.screens[index].indexOf("#idle") >= 0 ? ({ completed_responses: 0, active_seconds: 0 }) : ({ completed_responses: 12, active_seconds: 5400 })
         if (parts[1] === "many") p.sessions = Array.from({ length: 30 }, function(_, i) {
           return { session_id: "session-" + i, cwd: "/project/session-" + i, status: "idle", updated_at: now - i }
         })
+        if (w.screens[index].indexOf("#idle") >= 0) {
+          p.sessions = [{ session_id: "idle", status: "idle", updated_at: now }]
+        }
         p.pomodoro = focused ? ({ work_min: 25, break_min: 5, rounds: 4, started_at: now - 35 * 60000 - 6 * 60000 - 32000, paused_at: null }) : ({})
       } else {
+        if (p.characters.length < 5) {
+          console.error("Personagens não carregados; verifique QML_XHR_ALLOW_FILE_READ=1")
+          Qt.exit(1)
+          return
+        }
         var name = w.screens[index].replace("@", "-").replace("#", "-").replace("!", "-")
         findCard(p).grabToImage(function(r) { r.saveToFile(w.outDir + "/" + name + ".png") })
       }
