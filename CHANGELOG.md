@@ -6,6 +6,8 @@ All notable changes to Retro Agent Pet are documented here. The format is based 
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-11-30
+
 ### Fixed
 
 - The shell no longer spends about 20% CPU while an agent is working: each pet
@@ -202,7 +204,8 @@ All notable changes to Retro Agent Pet are documented here. The format is based 
   retro computer on the bar, and the Início, Sessões, Limites, Uso, Pedido and
   Agentes screens, with usage and limits from Omarchy's own collectors.
 
-[Unreleased]: https://github.com/MarlonAzevedo/omarchy-retro-agent-pet/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/MarlonAzevedo/omarchy-retro-agent-pet/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/MarlonAzevedo/omarchy-retro-agent-pet/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/MarlonAzevedo/omarchy-retro-agent-pet/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/MarlonAzevedo/omarchy-retro-agent-pet/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/MarlonAzevedo/omarchy-retro-agent-pet/compare/v0.8.0...v0.9.0
