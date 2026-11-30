@@ -6,6 +6,13 @@ All notable changes to Retro Agent Pet are documented here. The format is based 
 
 ## [Unreleased]
 
+### Fixed
+
+- The shell no longer spends about 20% CPU while an agent is working: each pet
+  is painted by a single `Canvas` instead of one `Rectangle` per pixel (over a
+  thousand items for a 32×32 sprite), and the Home pet and character previews
+  only animate while the panel is open and their screen is shown.
+
 ## [0.10.0] - 2026-11-26
 
 ### Changed

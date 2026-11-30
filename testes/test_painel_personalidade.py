@@ -57,3 +57,11 @@ class PainelPersonagemTests(unittest.TestCase):
     def test_opening_refreshes_usage_and_limits(self):
         with tempfile.TemporaryDirectory() as temp:
             run_qml(self, "test_opening_refreshes_usage_and_limits", temp)
+
+    def test_pet_draws_without_item_per_pixel(self):
+        with tempfile.TemporaryDirectory() as temp:
+            run_qml(self, "test_pet_draws_without_item_per_pixel", temp)
+
+    def test_hidden_pets_stay_still(self):
+        with tempfile.TemporaryDirectory() as temp:
+            run_qml(self, "test_hidden_pets_stay_still", temp)

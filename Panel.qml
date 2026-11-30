@@ -741,6 +741,7 @@ Panel {
           }
           Pet {
             objectName: "homePet"
+            animate: root.opened
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: root.focusInfo ? 160 : 192
             Layout.preferredHeight: Layout.preferredWidth
@@ -1156,6 +1157,7 @@ Panel {
                     spacing: 4
                     Pet {
                       objectName: "preview-" + characterCard.modelData.id
+                      animate: root.opened
                       anchors.horizontalCenter: parent.horizontalCenter
                       width: 32; height: 32
                       character: characterCard.modelData.id
