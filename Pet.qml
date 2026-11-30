@@ -65,6 +65,8 @@ Item {
   Canvas {
     id: canvas
     anchors.fill: parent
+    // Sem isso, em escala fracionária (1,25/1,5) a borda de cada pixel mistura com o fundo
+    antialiasing: false
     readonly property var palette: [root.outlineColor, root.inkColor, root.bodyColor, root.faceColor, root.accentColor, root.warningColor]
     onPaletteChanged: requestPaint()
     onWidthChanged: requestPaint()

@@ -65,3 +65,28 @@ class PainelPersonagemTests(unittest.TestCase):
     def test_hidden_pets_stay_still(self):
         with tempfile.TemporaryDirectory() as temp:
             run_qml(self, "test_hidden_pets_stay_still", temp)
+
+
+def read_ppm(path):
+    # P6 do Qt: cabeçalho "P6\n<largura> <altura>\n255\n" e RGB
+    magic, width, height, maxval, pixels = path.read_bytes().split(maxsplit=4)
+    width, height = int(width), int(height)
+    pixels = pixels[:width * height * 3]
+    return width, height, {tuple(pixels[i:i + 3]) for i in range(0, len(pixels), 3)}
+
+
+class PetEscalaTests(unittest.TestCase):
+    # Regressão: em escala fracionária (1,25/1,5) o Canvas misturava a borda do pixel com o fundo
+    def test_pet_crisp_on_scaled_screen(self):
+        for scale in ("1", "1.25", "1.5", "2"):
+            with self.subTest(scale=scale), tempfile.TemporaryDirectory() as temp:
+                output = Path(temp) / "pet.ppm"
+                env = dict(os.environ, QT_QPA_PLATFORM="offscreen", QT_SCALE_FACTOR=scale,
+                           QML_IMPORT_PATH=str(ROOT / "testes" / "painel" / "imports"))
+                result = subprocess.run(["qml6", str(ROOT / "testes" / "painel" / "pet-escala.qml"), "--", str(output)],
+                                        env=env, cwd=ROOT, text=True, capture_output=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                width, height, colors = read_ppm(output)
+                self.assertEqual(width, round(24 * float(scale)))
+                self.assertIn((255, 0, 0), colors, "Pet não foi pintado")
+                self.assertEqual(colors - {(255, 0, 0), (0, 255, 0)}, set(), "Borda borrada")
