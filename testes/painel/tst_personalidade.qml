@@ -146,6 +146,35 @@ Item {
                 "Olho do gato continuou aberto no painel")
     }
 
+    function test_all_pets_blink_and_idle_look_respects_animate() {
+      var pets = ["computer", "dog", "axolotl", "robot", "owl"]
+      for (var i = 0; i < pets.length; i++) {
+        var id = pets[i]
+        var request = new XMLHttpRequest()
+        request.open("GET", Qt.resolvedUrl("../../characters/" + id + ".json"), false)
+        request.send()
+        var pet = petComponent.createObject(test, { character: id, width: 192, height: 192, petState: "idle", animate: true })
+        pet.definition = Model.characterFromJson(request.responseText, id + ".json")
+        var blinkTimer = test.find(pet, "blinkTimer")
+        var idleTimer = test.find(pet, "idleTimer")
+        verify(!!blinkTimer && blinkTimer.running, id + ": blinkTimer não iniciou")
+        verify(!!idleTimer && idleTimer.running, id + ": idleTimer não iniciou")
+        var baseRows = pet.rows.join("")
+        blinkTimer.triggered()
+        verify(pet.blinking, id + ": não piscou")
+        verify(pet.rows.join("") !== baseRows, id + ": sprite não mudou ao piscar")
+        pet.blinking = false
+        idleTimer.triggered()
+        compare(pet.idlePose, 1, id + ": idlePose não avançou")
+        compare(pet.frame, 0, id + ": frame mudou no idle")
+        verify(pet.rows.join("") !== baseRows, id + ": idlePose não trouxe movimento")
+        pet.animate = false
+        compare(pet.idlePose, 0, id + ": idlePose não resetou ao pausar")
+        verify(!blinkTimer.running && !idleTimer.running, id + ": timers continuaram rodando com animate=false")
+        pet.destroy()
+      }
+    }
+
     // Regressão: prévias do seletor apareciam vazias
     function test_picker_draws_characters() {
       var panel = loader.item

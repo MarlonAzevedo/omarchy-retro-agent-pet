@@ -336,3 +336,34 @@ test('C31: README liga política e descreve formatos', () => {
     '<id>.json', 'XDG_CONFIG_HOME'])
     assert.ok(readme.includes(term), term)
 })
+
+test('todos os cinco pets piscam e têm micro-vida em idle 64x64', () => {
+  for (const character of ['computer', 'cat', 'robot', 'dog', 'axolotl']) {
+    const base = Model.petRows('idle', 0, character, 64, 'normal', false, 0)
+    const blinkIdle = Model.petRows('idle', 0, character, 64, 'normal', true, 0)
+    const lookLeft = Model.petRows('idle', 0, character, 64, 'normal', false, 1)
+    const lookRight = Model.petRows('idle', 0, character, 64, 'normal', false, 3)
+    assert.notDeepEqual(base, blinkIdle, `${character}: não pisca em idle`)
+    assert.notDeepEqual(base, lookLeft, `${character}: não move olhar/detalhe em idlePose 1`)
+    assert.notDeepEqual(lookLeft, lookRight, `${character}: idlePose 1 e 3 iguais`)
+    const work = Model.petRows('working', 0, character, 64, 'normal', false)
+    const workBlink = Model.petRows('working', 0, character, 64, 'normal', true)
+    assert.notDeepEqual(work, workBlink, `${character}: não pisca em working`)
+  }
+  const dog0 = Model.petRows('petted', 0, 'dog', 64)
+  const dog2 = Model.petRows('petted', 2, 'dog', 64)
+  assert.notEqual(dog0.slice(43, 56).map(r => r.slice(49, 63)).join(''), dog2.slice(43, 56).map(r => r.slice(49, 63)).join(''), 'rabinho do cachorro não abana no carinho')
+  // Regressão: rabinho do cachorro e guelras do axolote não podem abrir fendas vazias
+  for (let frame = 1; frame < 4; frame++) {
+    const tailRows = Model.petRows('working', frame, 'dog', 64).slice(46, 56).map(r => r.slice(50, 63))
+    const active = tailRows.map(r => /[^.]/.test(r))
+    const first = active.indexOf(true), last = active.lastIndexOf(true)
+    assert.ok(first >= 0 && active.slice(first, last + 1).every(Boolean), `quadro ${frame}: rabinho do cachorro com fenda horizontal`)
+  }
+  const cat0 = Model.petRows('petted', 0, 'cat', 64)
+  const cat2 = Model.petRows('petted', 2, 'cat', 64)
+  assert.notEqual(cat0.slice(45, 60).map(r => r.slice(52, 63)).join(''), cat2.slice(45, 60).map(r => r.slice(52, 63)).join(''), 'cauda do gato não abana no carinho')
+  assert.equal(cat2[56][53], 'O', 'cauda do gato não deve morder o contorno da capa')
+  const axo0 = Model.petRows('working', 0, 'axolotl', 64)
+  assert.match(axo0.slice(0, 8).map(r => r.slice(0, 8) + r.slice(56, 64)).join(''), /Q/, 'axolote sem bolhas de água no working')
+})

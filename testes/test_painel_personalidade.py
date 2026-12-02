@@ -47,6 +47,10 @@ class PainelPersonagemTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             run_qml(self, "test_idle_cat_blinks_in_home_panel", temp)
 
+    def test_all_pets_blink_and_idle_look_respects_animate(self):
+        with tempfile.TemporaryDirectory() as temp:
+            run_qml(self, "test_all_pets_blink_and_idle_look_respects_animate", temp)
+
     def test_petting_gesture(self):
         with tempfile.TemporaryDirectory() as temp:
             run_qml(self, "test_petting_gesture", temp)
@@ -94,17 +98,17 @@ class PetEscalaTests(unittest.TestCase):
                                     env=env, cwd=ROOT, text=True, capture_output=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             magic, width, height, maxval, pixels = output.read_bytes().split(maxsplit=4)
-            self.assertEqual((magic, int(width), int(height), maxval), (b"P6", 960, 192, b"255"))
+            self.assertEqual((magic, int(width), int(height), maxval), (b"P6", 1152, 192, b"255"))
             background = bytes((7, 11, 28))
-            for x_start in (0, 192, 384, 576, 768):
-                self.assertTrue(all(pixels[(y * 960 + x) * 3:(y * 960 + x) * 3 + 3] == background
+            for x_start in (0, 192, 384, 576, 768, 960):
+                self.assertTrue(all(pixels[(y * 1152 + x) * 3:(y * 1152 + x) * 3 + 3] == background
                                     for y in range(2 if x_start == 0 else 3 if x_start == 768 else 10) for x in range(x_start, x_start + 192)),
                                 f"Pet em x={x_start} encosta na borda superior")
-                self.assertTrue(any(pixels[(y * 960 + x) * 3:(y * 960 + x) * 3 + 3] != background
+                self.assertTrue(any(pixels[(y * 1152 + x) * 3:(y * 1152 + x) * 3 + 3] != background
                                     for y in range(30, 160) for x in range(x_start, x_start + 192)),
                                 f"Pet em x={x_start} não apareceu")
             def pixel(x, y):
-                offset = (y * 960 + x) * 3
+                offset = (y * 1152 + x) * 3
                 return pixels[offset:offset + 3]
             lightning = bytes((255, 229, 72))
             water = bytes((104, 201, 232))
@@ -114,6 +118,9 @@ class PetEscalaTests(unittest.TestCase):
                                "Axolote sem gotas de água")
             self.assertEqual(pixel(768 + 87, 4), bytes((217, 142, 119)), "Cachorro perdeu o coração")
             self.assertEqual(pixel(768 + 96, 20), background, "Coração do cachorro encosta na cabeça")
+            owl_heart = bytes((203, 96, 70))
+            self.assertGreater(sum(pixel(x, y) == owl_heart for y in range(12, 32) for x in range(960 + 75, 960 + 115)), 10,
+                               "Coruja sem coração acima da cabeça no carinho")
 
     def test_petted_animation_frames_keep_clear_edges(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -126,11 +133,11 @@ class PetEscalaTests(unittest.TestCase):
                                         env=env, cwd=ROOT, text=True, capture_output=True, timeout=30)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 magic, width, height, maxval, pixels = output.read_bytes().split(maxsplit=4)
-                self.assertEqual((magic, int(width), int(height), maxval), (b"P6", 960, 192, b"255"))
+                self.assertEqual((magic, int(width), int(height), maxval), (b"P6", 1152, 192, b"255"))
                 background = bytes((7, 11, 28))
-                for x_start, top in ((0, 2), (192, 10), (384, 10), (576, 10), (768, 3)):
+                for x_start, top in ((0, 2), (192, 10), (384, 10), (576, 10), (768, 3), (960, 10)):
                     for y in list(range(top)) + list(range(182, 192)):
-                        self.assertTrue(all(pixels[(y * 960 + x) * 3:(y * 960 + x) * 3 + 3] == background
+                        self.assertTrue(all(pixels[(y * 1152 + x) * 3:(y * 1152 + x) * 3 + 3] == background
                                             for x in range(x_start, x_start + 192)),
                                         f"Quadro {frame}: pet em x={x_start} toca a borda y={y}")
 

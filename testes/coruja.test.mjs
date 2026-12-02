@@ -43,3 +43,24 @@ test('coruja distingue os quatro humores em todos os tamanhos', () => {
     assert.equal(new Set(sprites).size, 4, `humores repetidos em ${size}`)
   }
 })
+
+test('coruja bate asas sem abrir espaços vazios, move o olhar em idle e mostra efeitos temáticos em 64x64', () => {
+  const idle0 = Model.petRows('idle', 0, 'owl', 64, 'normal', false, 0)
+  const idle1 = Model.petRows('idle', 0, 'owl', 64, 'normal', false, 1)
+  const idle2 = Model.petRows('idle', 0, 'owl', 64, 'normal', false, 2)
+  assert.notDeepEqual(idle0, idle1, 'olhar ocioso não muda')
+  assert.notDeepEqual(idle0, idle2, 'bater suave das asas no idle não muda')
+  const work0 = Model.petRows('working', 0, 'owl', 64)
+  const work2 = Model.petRows('working', 2, 'owl', 64)
+  assert.equal(work0[45][5], '.', 'asa fechada no quadro 0')
+  assert.notEqual(work2[45][5], '.', 'asa esquerda não abriu no quadro 2')
+  assert.notEqual(work2[45][58], '.', 'asa direita não abriu no quadro 2')
+  // Regressão: deslocar asas não pode abrir faixa vazia cortando a coruja
+  for (const rows of [idle1, idle2, Model.petRows('working', 1, 'owl', 64), work2, Model.petRows('celebrate', 1, 'owl', 64)]) {
+    for (let y = 36; y <= 50; y++) {
+      assert.doesNotMatch(rows[y].slice(12, 52), /\./, `rasgo preto na linha ${y} da coruja`)
+    }
+  }
+  const petted = Model.petRows('petted', 0, 'owl', 64)
+  assert.match(petted.slice(4, 10).map(r => r.slice(27, 36)).join(''), /R/, 'coração ausente no carinho da coruja')
+})

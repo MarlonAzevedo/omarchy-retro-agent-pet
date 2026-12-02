@@ -1169,6 +1169,7 @@ Panel {
           readonly property string homepage: root.manifest.homepage || ""
           ScreenHeader { title: root.tr("about") }
           Pet {
+            animate: root.opened
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: 80
             Layout.preferredHeight: 80

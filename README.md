@@ -53,7 +53,7 @@ active actions; the character picker uses 32×32 and the bar uses 16×16:
   no notifications and no blinking icon. **Idioma** switches between Portuguese
   and English (automatic follows your system `LANG`). **Sessões** shows whether the session
   hooks are installed, with an **Ativar** button that installs them. **Personagem**
-  offers live previews of Computer, Cat, ET, Dog, Axolotl and valid characters you add;
+  offers live previews of Computer, Cat, ET, Dog, Axolotl, Owl and valid characters you add;
   your choice is saved in `~/.config/agent-pet/config.json` as `character`
   and applies to the bar and panel. Missing or unknown values use Computer.
 - **ⓘ Sobre** — version, license and credits: author, e-mail and project links.

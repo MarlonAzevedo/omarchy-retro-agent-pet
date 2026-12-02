@@ -6,7 +6,7 @@ import "../../Model.js" as Model
 Window {
   id: test
   visible: true
-  width: 960
+  width: 1152
   height: 192
   property int previewFrame: Number(Qt.application.arguments[Qt.application.arguments.length - 2]) || 0
   property var computerDefinition: null
@@ -14,6 +14,7 @@ Window {
   property var axolotlDefinition: null
   property var catDefinition: null
   property var dogDefinition: null
+  property var owlDefinition: null
 
   Rectangle { anchors.fill: parent; color: "#070b1c" }
   Pet { id: computerPet; x: 0; y: 0; width: 192; height: 192; character: "computer"; definition: test.computerDefinition; petState: "petted"; animate: false }
@@ -22,9 +23,10 @@ Window {
 
   Pet { id: catPet; x: 576; y: 0; width: 192; height: 192; character: "cat"; definition: test.catDefinition; petState: "petted"; animate: false }
   Pet { id: dogPet; x: 768; y: 0; width: 192; height: 192; character: "dog"; definition: test.dogDefinition; petState: "petted"; animate: false }
+  Pet { id: owlPet; x: 960; y: 0; width: 192; height: 192; character: "owl"; definition: test.owlDefinition; petState: "petted"; animate: false }
 
   Component.onCompleted: {
-    for (var id of ["computer", "robot", "axolotl", "cat", "dog"]) {
+    for (var id of ["computer", "robot", "axolotl", "cat", "dog", "owl"]) {
       var request = new XMLHttpRequest()
       request.open("GET", Qt.resolvedUrl("../../characters/" + id + ".json"), false)
       request.send()
@@ -32,15 +34,16 @@ Window {
       else if (id === "robot") robotDefinition = Model.characterFromJson(request.responseText, id + ".json")
       else if (id === "axolotl") axolotlDefinition = Model.characterFromJson(request.responseText, id + ".json")
       else if (id === "cat") catDefinition = Model.characterFromJson(request.responseText, id + ".json")
-      else dogDefinition = Model.characterFromJson(request.responseText, id + ".json")
+      else if (id === "dog") dogDefinition = Model.characterFromJson(request.responseText, id + ".json")
+      else owlDefinition = Model.characterFromJson(request.responseText, id + ".json")
     }
-    for (var pet of [computerPet, robotPet, axolotlPet, catPet, dogPet]) pet.frame = previewFrame
+    for (var pet of [computerPet, robotPet, axolotlPet, catPet, dogPet, owlPet]) pet.frame = previewFrame
   }
   Timer {
     interval: 700
     running: true
     onTriggered: {
-      if (!test.computerDefinition || !test.robotDefinition || !test.axolotlDefinition || !test.catDefinition || !test.dogDefinition) { Qt.exit(1); return }
+      if (!test.computerDefinition || !test.robotDefinition || !test.axolotlDefinition || !test.catDefinition || !test.dogDefinition || !test.owlDefinition) { Qt.exit(1); return }
       test.contentItem.grabToImage(function(result) {
         if (!result.saveToFile(Qt.application.arguments[Qt.application.arguments.length - 1])) Qt.exit(1)
         else Qt.quit()
