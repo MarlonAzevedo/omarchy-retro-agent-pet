@@ -6,6 +6,8 @@ All notable changes to Retro Agent Pet are documented here. The format is based 
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-02
+
 ### Changed
 
 - Added a pixel art Owl based on the supplied reference, with animated states, blinking,
@@ -238,7 +240,8 @@ All notable changes to Retro Agent Pet are documented here. The format is based 
   retro computer on the bar, and the Início, Sessões, Limites, Uso, Pedido and
   Agentes screens, with usage and limits from Omarchy's own collectors.
 
-[Unreleased]: https://github.com/MarlonAzevedo/omarchy-retro-agent-pet/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/MarlonAzevedo/omarchy-retro-agent-pet/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/MarlonAzevedo/omarchy-retro-agent-pet/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/MarlonAzevedo/omarchy-retro-agent-pet/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/MarlonAzevedo/omarchy-retro-agent-pet/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/MarlonAzevedo/omarchy-retro-agent-pet/compare/v0.9.0...v0.9.1
