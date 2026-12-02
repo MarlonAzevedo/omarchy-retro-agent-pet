@@ -6,6 +6,30 @@ All notable changes to Retro Agent Pet are documented here. The format is based 
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-02
+
+### Changed
+
+- Gave all six built-in pets organic blinking and subtle idle life in the 64×64
+  Home view (eye highlights, subtle idle motion, and paused timers while the
+  panel is closed).
+- Replaced placeholder action blocks with crisp pixel-art effects across all
+  six pets: floating `ZzZ` while sleeping, musical notes and headphones while
+  focusing, pulsing exclamation marks for attention, four-point sparkles and
+  fireworks for work and celebrations.
+- Added character-specific motion in 64×64: Owl wing flapping anchored at the
+  shoulders with petting heart and happy eye arches, Wizard Cat animated tail,
+  Dog wagging tail and pulsing petting heart, Axolotl shimmering gills and
+  water bubbles, Computer CRT code bar/equalizer and glowing LEDs, and ET
+  antenna signal waves.
+
+### Fixed
+
+- Renamed the `Canvas` palette property in `Pet.qml` to `paintPalette` to avoid
+  overriding `Item.palette` in Qt 6.
+- Stopped the About screen pet from animating when the panel is closed, and
+  added Owl to the top-margin animation checks and README character list.
+
 ## [0.11.0] - 2026-12-02
 
 ### Changed
@@ -240,7 +264,8 @@ All notable changes to Retro Agent Pet are documented here. The format is based 
   retro computer on the bar, and the Início, Sessões, Limites, Uso, Pedido and
   Agentes screens, with usage and limits from Omarchy's own collectors.
 
-[Unreleased]: https://github.com/MarlonAzevedo/omarchy-retro-agent-pet/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/MarlonAzevedo/omarchy-retro-agent-pet/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/MarlonAzevedo/omarchy-retro-agent-pet/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/MarlonAzevedo/omarchy-retro-agent-pet/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/MarlonAzevedo/omarchy-retro-agent-pet/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/MarlonAzevedo/omarchy-retro-agent-pet/compare/v0.9.1...v0.10.0
