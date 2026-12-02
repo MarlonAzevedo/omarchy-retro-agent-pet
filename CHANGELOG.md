@@ -8,6 +8,8 @@ All notable changes to Retro Agent Pet are documented here. The format is based 
 
 ### Changed
 
+- Added a pixel art Owl based on the supplied reference, with animated states, blinking,
+  and matching previews in the character picker and bar.
 - Removed the pet's message balloon and its message-file scans from Home.
 - Computer and ET now render with inner padding so their top pixels and animation
   effects stay clear of the panel edge.
@@ -28,6 +30,11 @@ All notable changes to Retro Agent Pet are documented here. The format is based 
 
 ### Fixed
 
+- Opening Omasnap closes the live panel so it does not cover the frozen screenshot.
+- Computer petting shows small lightning bolts; Axolotl petting shows water drops.
+  Cat petting adds magic sparks, and the Cat blinks while idle or working.
+- All five original pets keep their heads and petting effects clear of the
+  panel edge in every animation frame.
 - The panel no longer reloads the daily summary every second or scans character
   files repeatedly while closed.
 - The documented screenshot command now allows reading local character files,

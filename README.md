@@ -13,9 +13,9 @@ agent asks for permission.
 
 > The panel supports Brazilian Portuguese and English.
 
-Choose your companion: Computer, Cat, ET, Dog or Axolotl.
+Choose your companion: Computer, Cat, ET, Dog, Axolotl or Owl.
 
-![Computer, Cat, Robot, Dog and Axolotl in the current panel](characters.png)
+![Computer, Cat, ET, Dog, Axolotl and Owl in the current panel](characters.png)
 
 ## Screens
 
@@ -163,6 +163,10 @@ The panel derives its 64×64 sprite from those rows, so existing custom
 characters gain the higher resolution without changing their files.
 Invalid files are ignored, and so are links, special files and files over 256 KiB.
 Built-in characters win when ids are repeated.
+The built-in Owl uses a 64×64 `art64` pixel array with the `"style": "owl-pixel"` preset.
+Each of its 64 rows has 64 glyphs from `.OESBHTFGANIYKWVPDCRL`; the panel derives
+its smaller previews from this artwork. Copying `owl.json` and changing its id
+keeps the owl artwork and colors.
 The built-in Cat uses the optional `"style": "wizard-cat"` preset. Copying
 `cat.json` and changing its id keeps the same pixel art and colors; remove
 `style` to edit its `base`, `overlays` and `detail` pixels directly.

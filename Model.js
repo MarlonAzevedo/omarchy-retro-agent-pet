@@ -3,7 +3,7 @@
 // Textos do painel; chave sem tradução cai no português
 var TEXTS = {
   pt: {
-    character: "Personagem", computer: "Computador", cat: "Gato", robot: "ET", dog: "Cachorro", axolotl: "Axolote",
+    character: "Personagem", computer: "Computador", cat: "Gato", robot: "ET", dog: "Cachorro", axolotl: "Axolote", owl: "Coruja",
     noLimitData: "Sem dados de limite", focus: "Foco", focusRound: "Foco {0}/{1}", breakRound: "Pausa {0}/{1}", paused: " · pausado",
     resume: "Continuar", pause: "Pausar", stop: "Parar", todaySummary: "Hoje · {0} respostas · {1} · {2}",
     moodAnimado: "animado", moodNormal: "normal", moodCansado: "cansado", moodEmburrado: "emburrado",
@@ -25,7 +25,7 @@ var TEXTS = {
     hooksError: "Falhou; rode bin/agent-pet setup na pasta do plugin", hooksChecking: "Conferindo…", inTime: "em {0}", today: "Hoje"
   },
   en: {
-    character: "Character", computer: "Computer", cat: "Cat", robot: "ET", dog: "Dog", axolotl: "Axolotl",
+    character: "Character", computer: "Computer", cat: "Cat", robot: "ET", dog: "Dog", axolotl: "Axolotl", owl: "Owl",
     noLimitData: "No limit data", focus: "Focus", focusRound: "Focus {0}/{1}", breakRound: "Break {0}/{1}", paused: " · paused",
     resume: "Resume", pause: "Pause", stop: "Stop", todaySummary: "Today · {0} replies · {1} · {2}",
     moodAnimado: "excited", moodNormal: "fine", moodCansado: "tired", moodEmburrado: "grumpy",
@@ -387,6 +387,10 @@ function characterFromJson(text, filename) {
   if (!/^[a-z][a-z0-9_-]*$/.test(item.id) || item.id !== fileId) return null
   if (!item.name || typeof item.name !== "object" || Array.isArray(item.name)) return null
   if (!Number.isInteger(item.frames) || item.frames < 1 || item.frames > 4) return null
+  if (item.style === "owl-pixel") {
+    return Array.isArray(item.art64) && item.art64.length === 64 &&
+      item.art64.every(function(row) { return typeof row === "string" && /^[.OESBHTFGANIYKWVPDCRL]{64}$/.test(row) }) ? item : null
+  }
   if (item.style !== undefined && item.style !== "wizard-cat") return null
   if (!Array.isArray(item.base) || item.base.length !== 16 ||
       !item.base.every(function(row) { return typeof row === "string" && /^[.OECBFAZX]{16}$/.test(row) })) return null
@@ -423,7 +427,7 @@ function characterFromJson(text, filename) {
 function characterList(builtins, user) {
   var result = []
   var seen = Object.create(null)
-  var order = ["computer", "cat", "robot", "dog", "axolotl"]
+  var order = ["computer", "cat", "robot", "dog", "axolotl", "owl"]
   var sortedBuiltins = (builtins || []).slice().sort(function(a, b) { return order.indexOf(a.id) - order.indexOf(b.id) })
   var sortedUser = (user || []).slice().sort(function(a, b) { return a.id.localeCompare(b.id) })
   ;sortedBuiltins.concat(sortedUser).forEach(function(item) {
@@ -447,7 +451,7 @@ function characterName(item, lang) {
 }
 
 function characterDefinition(value) {
-  if (value && typeof value === "object" && Array.isArray(value.base)) return value
+  if (value && typeof value === "object" && (Array.isArray(value.base) || value.style === "owl-pixel" && Array.isArray(value.art64))) return value
   var id = characterId(value)
   return CHARACTERS.filter(function(item) { return item.id === id })[0] || null
 }
@@ -519,7 +523,7 @@ function wizardCatBase() {
   return WIZARD_CAT_BASE
 }
 
-function wizardCatRows(state, frame, mood, size) {
+function wizardCatRows(state, frame, mood, size, blink) {
   var pixels = wizardCatBase().map(function(row) { return row.split("") })
   var phase = ((Number(frame) % 4) + 4) % 4
   function dot(x, y, color) { if (x >= 0 && x < 64 && y >= 0 && y < 64) pixels[y][x] = color }
@@ -531,12 +535,19 @@ function wizardCatRows(state, frame, mood, size) {
       for (var x = cx - 5; x <= cx + 5; x++) dot(x, cy, "P")
       return
     }
+    if (state === "petted" && size === 64 && phase === 2 || (state === "working" || state === "idle") && blink) {
+      for (var x = cx - 5; x <= cx + 5; x++) dot(x, cy + (Math.abs(x - cx) < 4 ? 1 : 0), "P")
+      return
+    }
+    var eyeHeight = state === "petted" && size === 64 && (phase === 1 || phase === 3) ? 2.5 : 5
     for (var y = cy - 5; y <= cy + 5; y++) for (var x = cx - 6; x <= cx + 6; x++) {
-      var distance = Math.pow((x - cx) / 6, 2) + Math.pow((y - cy) / 5, 2)
+      var distance = Math.pow((x - cx) / 6, 2) + Math.pow((y - cy) / eyeHeight, 2)
       if (distance <= 1) dot(x, y, "I")
     }
-    for (var y = cy - 3; y <= cy + 3; y++) for (var x = cx - 1; x <= cx + 1; x++) dot(x, y, "K")
-    dot(cx - 3, cy - 3, "G"); dot(cx - 2, cy - 3, "G")
+    var pupilHeight = eyeHeight === 5 ? 3 : 1
+    for (var y = cy - pupilHeight; y <= cy + pupilHeight; y++) for (var x = cx - 1; x <= cx + 1; x++) dot(x, y, "K")
+    dot(cx - 3, cy - (eyeHeight === 5 ? 3 : 1), "G")
+    if (eyeHeight === 5) dot(cx - 2, cy - 3, "G")
   }
   eye(23, 34); eye(41, 34)
   if (state === "attention") {
@@ -549,8 +560,18 @@ function wizardCatRows(state, frame, mood, size) {
     block(4 + phase * 3, 9, 3, 3, "Y")
     block(56 - phase * 3, 14, 2, 2, "V")
   } else if (state === "petted") {
-    block(4 + phase * 2, 7, 3, 3, "X")
-    block(55 - phase * 2, 11, 3, 3, "X")
+    var magic = [[10, 17, 53, 8], [14, 9, 49, 15], [8, 12, 56, 10], [12, 6, 51, 17]][phase]
+    function sparkle(cx, cy, color) {
+      dot(cx, cy, "G")
+      for (var distance = 1; distance <= 2; distance++) {
+        dot(cx - distance, cy, color); dot(cx + distance, cy, color)
+        dot(cx, cy - distance, color); dot(cx, cy + distance, color)
+      }
+      dot(cx - 1, cy - 1, color); dot(cx + 1, cy - 1, color)
+      dot(cx - 1, cy + 1, color); dot(cx + 1, cy + 1, color)
+    }
+    sparkle(magic[0], magic[1], "Y")
+    sparkle(magic[2], magic[3], "V")
   } else if (state === "celebrate") {
     block(4 + phase * 3, 7, 3, 3, "Y")
     block(55 - phase * 3, 11, 3, 3, "A")
@@ -618,6 +639,22 @@ function upscalePet(rows, state, frame, character) {
     pixels[y * 2][x * 2 + 1] = top !== bottom && left !== right && top === right ? right : center
     pixels[y * 2 + 1][x * 2] = top !== bottom && left !== right && left === bottom ? left : center
     pixels[y * 2 + 1][x * 2 + 1] = top !== bottom && left !== right && bottom === right ? right : center
+  }
+  if (state === "petted" && (character.id === "computer" || character.id === "dog" || character.id === "axolotl")) {
+    var heartClearRows = character.id === "computer" ? 4 : character.id === "dog" ? 6 : 7
+    for (var heartY = 0; heartY < heartClearRows; heartY++) for (var heartX = 26; heartX < 38; heartX++) pixels[heartY][heartX] = "."
+    if (character.id === "axolotl") {
+      var drops = [ [[26, 1], [35, 2]], [[25, 2], [32, 1], [39, 2]],
+        [[27, 2], [36, 1]], [[24, 1], [33, 2], [40, 2]] ][((Number(frame) % 4) + 4) % 4]
+      drops.forEach(function(drop) {
+        var x = drop[0], y = drop[1]
+        pixels[y][x + 2] = "Q"
+        pixels[y + 1][x + 1] = "Q"; pixels[y + 1][x + 2] = "Q"
+        for (var dropletRow = y + 2; dropletRow <= y + 3; dropletRow++)
+          for (var dropletColumn = x; dropletColumn <= x + 2; dropletColumn++) pixels[dropletRow][dropletColumn] = "Q"
+        pixels[y + 4][x + 1] = "Q"
+      })
+    }
   }
   for (var y = 1; y < 31; y++) for (var x = 1; x < 31; x++) {
     var color = rows[y].charAt(x)
@@ -756,13 +793,75 @@ function upscalePet(rows, state, frame, character) {
   return pixels.map(function(row) { return row.join("") })
 }
 
-function petRows(state, frame, character, detailed, mood) {
+function owlRows(state, frame, mood, size, blink, item) {
+  var phase = ((Number(frame) % 4) + 4) % 4
+  var pixels = item.art64.map(function(row) { return row.split("") })
+  function dot(x, y, color) { if (x > 0 && x < 63 && y > 0 && y < 63) pixels[y][x] = color }
+  function block(x, y, width, height, color) {
+    for (var yy = y; yy < y + height; yy++) for (var xx = x; xx < x + width; xx++) dot(xx, yy, color)
+  }
+  if (blink || state === "sleep" || state === "focus" || state === "petted" && phase === 2 || mood === "cansado" && state === "idle") {
+    for (var eye = 0; eye < 2; eye++) {
+      var cx = eye ? 43 : 21
+      block(cx - 4, 20, 9, 7, "T")
+      block(cx - 4, 23, 9, 2, "S")
+      dot(cx - 4, 22, "S"); dot(cx + 4, 22, "S")
+    }
+  }
+  var colors = {
+    working: ["Y", "W"], attention: ["R", "I"], done: ["P", "Y"],
+    focus: ["W", "P"], sleep: ["P", "G"], limit: ["R", "C"],
+    petted: ["Y", "P"], celebrate: ["I", "R"]
+  }
+  if (colors[state]) {
+    var pair = colors[state]
+    block(25 + phase * 3, 2, 3, 3, pair[0])
+    block(39 - phase * 3, 3, 2, 2, pair[1])
+  }
+  if (state === "idle" && mood && mood !== "normal") {
+    if (mood === "animado") block(30, 2, 3, 3, "Y")
+    else if (mood === "cansado") block(30, 2, 3, 3, "P")
+    else if (mood === "emburrado") {
+      block(30, 2, 3, 3, "R")
+      block(18, 18, 7, 2, "S"); block(40, 18, 7, 2, "S")
+    }
+  }
+  if (size === 64) return pixels.map(function(row) { return row.join("") })
+  var ratio = 64 / size, reduced = []
+  for (var y = 0; y < size; y++) {
+    var line = ""
+    for (var x = 0; x < size; x++) {
+      var counts = {}, best = 0, chosen = "."
+      for (var oy = 0; oy < ratio; oy++) for (var ox = 0; ox < ratio; ox++) {
+        var color = pixels[y * ratio + oy][x * ratio + ox]
+        counts[color] = (counts[color] || 0) + 1
+        if (counts[color] > best || counts[color] === best && chosen === "." && color !== ".") {
+          best = counts[color]; chosen = color
+        }
+      }
+      line += chosen
+    }
+    reduced.push(line.split(""))
+  }
+  if (colors[state]) {
+    var markerY = size === 16 ? 1 : 2
+    var markerX = size === 16 ? 4 + phase : 10 + phase * 2
+    reduced[markerY][markerX] = colors[state][0]
+    reduced[markerY][size - 1 - markerX] = colors[state][1]
+  }
+  if (state === "idle" && mood && mood !== "normal") reduced[1][Math.floor(size / 2)] =
+    mood === "animado" ? "Y" : mood === "cansado" ? "P" : "R"
+  return reduced.map(function(row) { return row.join("") })
+}
+
+function petRows(state, frame, character, detailed, mood, blink) {
   var item = characterDefinition(character)
   if (!item) {
     var size = detailed === 64 ? 64 : detailed ? 32 : 16
     return Array.from({ length: size }, function() { return ".".repeat(size) })
   }
-  if (item.style === "wizard-cat") return wizardCatRows(state, frame, mood, detailed === 64 ? 64 : detailed ? 32 : 16)
+  if (item.style === "wizard-cat") return wizardCatRows(state, frame, mood, detailed === 64 ? 64 : detailed ? 32 : 16, blink)
+  if (item.style === "owl-pixel") return owlRows(state, frame, mood, detailed === 64 ? 64 : detailed ? 32 : 16, blink, item)
   var phase = Number(frame) % item.frames || 0
   var rows = item.base.slice()
   function pixel(x, y, value) { rows[y] = rows[y].slice(0, x) + value + rows[y].slice(x + 1) }

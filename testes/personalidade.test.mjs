@@ -39,12 +39,79 @@ test('painel 64x64 tem detalhe próprio e quatro fases por ação', () => {
   for (const character of ['computer', 'cat', 'robot', 'dog', 'axolotl']) {
     for (const state of ['working', 'attention', 'limit', 'celebrate', 'focus', 'sleep', 'petted']) {
       const frames = [0, 1, 2, 3].map(frame => Model.petRows(state, frame, character, 64))
-      assert.ok(frames.every(rows => rows.length === 64 && rows.every(row => row.length === 64 && /^[.OECBFAZXHSGDRVWTUIJKYNP]+$/.test(row))), `${character}/${state}: tamanho ou paleta`)
+      assert.ok(frames.every(rows => rows.length === 64 && rows.every(row => row.length === 64 && /^[.OECBFAZXHSGDRVWTUIJKYNPQ]+$/.test(row))), `${character}/${state}: tamanho ou paleta`)
       assert.equal(new Set(frames.map(rows => rows.join('\n'))).size, 4, `${character}/${state}: fases repetidas`)
     }
     const old = Model.petRows('idle', 0, character, true)
     const doubled = old.flatMap(row => [row.split('').map(pixel => pixel.repeat(2)).join('').repeat(1), row.split('').map(pixel => pixel.repeat(2)).join('')])
     assert.notDeepEqual(Model.petRows('idle', 0, character, 64), doubled, `${character}: apenas ampliação sem detalhe`)
+  }
+})
+
+test('gotas de água do axolote animam acima da cabeça sem tocar a borda', () => {
+  const effects = []
+  for (let frame = 0; frame < 4; frame++) {
+    const rows = Model.petRows('petted', frame, 'axolotl', 64)
+    const effect = rows.slice(0, 8).map(row => row.slice(23, 42)).join('')
+    assert.equal(rows[0].slice(23, 42), '.'.repeat(19), `quadro ${frame}: gota toca o topo`)
+    assert.equal(rows[7].slice(23, 42), '.'.repeat(19), `quadro ${frame}: gota encosta na cabeça`)
+    assert.match(effect, /Q/, `quadro ${frame}: falta água`)
+    if (frame === 0) {
+      assert.equal(rows[1][28], 'Q', 'gota sem ponta inclinada')
+      assert.equal(rows[1][26], '.', 'gota começa larga no topo')
+      assert.equal(rows[4][26], 'Q', 'gota sem corpo arredondado')
+      assert.equal(rows[5][27], 'Q', 'gota sem base')
+    }
+    assert.doesNotMatch(effect, /A/, `quadro ${frame}: coração antigo continua visível`)
+    effects.push(effect)
+  }
+  assert.equal(new Set(effects).size, 4, 'gotas não se movem entre os quadros')
+})
+
+test('magia do gato muda de posição em todos os quadros do carinho', () => {
+  const positions = [[10, 17, 53, 8], [14, 9, 49, 15], [8, 12, 56, 10], [12, 6, 51, 17]]
+  for (let frame = 0; frame < 4; frame++) {
+    const rows = Model.petRows('petted', frame, 'cat', 64)
+    const [leftX, leftY, rightX, rightY] = positions[frame]
+    assert.equal(rows[leftY][leftX], 'G', `quadro ${frame}: magia esquerda ausente`)
+    assert.equal(rows[rightY][rightX], 'G', `quadro ${frame}: magia direita ausente`)
+    assert.doesNotMatch(rows.slice(4, 21).map(row => row.slice(0, 17) + row.slice(47)).join(''), /X/, 'blocos antigos ainda aparecem')
+  }
+})
+
+test('gato pisca durante o carinho, o repouso e o trabalho', () => {
+  function eyeGold(rows, center) {
+    let count = 0
+    for (let y = 29; y <= 39; y++)
+      for (let x = center - 6; x <= center + 6; x++)
+        if (rows[y][x] === 'I') count++
+    return count
+  }
+  const petted = [0, 1, 2, 3].map(frame => Model.petRows('petted', frame, 'cat', 64))
+  for (const center of [23, 41]) {
+    const gold = petted.map(rows => eyeGold(rows, center))
+    assert.ok(gold[0] > gold[1] && gold[1] > gold[2], `olho ${center} não fecha gradualmente: ${gold}`)
+    assert.equal(gold[2], 0, `olho ${center} não fecha por completo`)
+    assert.equal(gold[3], gold[1], `olho ${center} não reabre`)
+    const working = Model.petRows('working', 0, 'cat', 64, 'normal', false)
+    const blink = Model.petRows('working', 0, 'cat', 64, 'normal', true)
+    assert.ok(eyeGold(working, center) > 0, `olho ${center} já estava fechado no trabalho`)
+    assert.equal(eyeGold(blink, center), 0, `olho ${center} não pisca no trabalho`)
+    const idle = Model.petRows('idle', 0, 'cat', 64, 'normal', false)
+    const idleBlink = Model.petRows('idle', 0, 'cat', 64, 'normal', true)
+    assert.ok(eyeGold(idle, center) > 0, `olho ${center} já estava fechado quando o gato estava ocioso`)
+    assert.equal(eyeGold(idleBlink, center), 0, `olho ${center} não pisca quando o gato está ocioso`)
+  }
+})
+
+test('corações do computador e do cachorro ficam fora do sprite de 64x64', () => {
+  for (const character of ['computer', 'dog']) {
+    const topRows = character === 'computer' ? 4 : 6
+    for (let frame = 0; frame < 4; frame++) {
+      const rows = Model.petRows('petted', frame, character, 64)
+      for (let y = 0; y < topRows; y++)
+        assert.equal(rows[y].slice(26, 38), '............', `${character}/${frame}: símbolo encosta na cabeça`)
+    }
   }
 })
 

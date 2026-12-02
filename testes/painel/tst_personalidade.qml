@@ -2,7 +2,9 @@ import QtQuick
 import QtTest
 import QtCore
 import Quickshell
+import Quickshell.Hyprland
 import "../.."
+import "../../Model.js" as Model
 
 Item {
   id: test
@@ -69,6 +71,15 @@ Item {
       verify(Qt.colorEqual(preview.paintBodyColor, "#29253f"), "Cópia do gato perdeu a pelagem escura")
     }
 
+    function test_screenshot_overlay_dismisses_live_panel() {
+      var panel = loader.item
+      panel.opened = true
+      Hyprland.rawEvent({ name: "openlayer", data: "other-overlay" })
+      compare(panel.opened, true, "Outra camada não deve fechar o painel")
+      Hyprland.rawEvent({ name: "openlayer", data: "omasnap" })
+      compare(panel.opened, false, "Painel vivo cobre a seleção congelada do Omasnap")
+    }
+
     function test_petting_gesture() {
       var panel = loader.item
       panel.usageRecords = [{ id: "claude", todayPrompts: 1, limits: [] }]
@@ -83,6 +94,56 @@ Item {
       mouseMove(area, 80, 20)
       mouseMove(area, 20, 20)
       compare(panel.petState, "petted")
+      var pet = test.find(panel, "homePet")
+      wait(420)
+      verify(pet.frame > 0, "Animação do carinho não avança enquanto aparece")
+    }
+
+    function test_cat_blinks_while_awake() {
+      var request = new XMLHttpRequest()
+      request.open("GET", Qt.resolvedUrl("../../characters/cat.json"), false)
+      request.send()
+      var definition = Model.characterFromJson(request.responseText, "cat.json")
+      var cat = petComponent.createObject(test, { character: "cat", width: 192, height: 192,
+                                                  petState: "working", animate: true })
+      verify(!!cat, "Gato não foi criado")
+      cat.definition = definition
+      var timer = test.find(cat, "blinkTimer")
+      verify(!!timer && timer.running, "Piscar não está ativo enquanto o gato trabalha")
+      var openEyes = cat.rows.join("")
+      timer.triggered()
+      compare(cat.blinking, true, "Temporizador não fechou os olhos")
+      tryVerify(function() { return cat.rows.join("") !== openEyes }, 500, "Sprite não mudou ao piscar")
+      cat.petState = "idle"
+      compare(cat.blinking, false, "Piscada anterior continuou após mudar de estado")
+      verify(timer.running, "Gato ocioso não inicia a piscada")
+      timer.interval = 60
+      tryVerify(function() { return cat.blinking }, 500, "Gato ocioso não piscou sozinho")
+      cat.petState = "attention"
+      compare(cat.blinking, false, "Piscada continuou durante a atenção")
+      verify(!timer.running, "Temporizador continuou ativo durante a atenção")
+      cat.destroy()
+    }
+
+    function test_idle_cat_blinks_in_home_panel() {
+      var request = new XMLHttpRequest()
+      request.open("GET", Qt.resolvedUrl("../../characters/cat.json"), false)
+      request.send()
+      var panel = loader.item
+      panel.characters = [Model.characterFromJson(request.responseText, "cat.json")]
+      panel.config = { character: "cat" }
+      panel.usageRecords = [{ id: "claude", todayPrompts: 1, limits: [] }]
+      panel.screen = "home"
+      panel.petState = "idle"
+      var cat = test.find(panel, "homePet")
+      compare(cat.character, "cat")
+      verify(cat.rows[34].indexOf("I") >= 0, "Gato não apareceu no painel")
+      var timer = test.find(cat, "blinkTimer")
+      verify(!!timer && timer.running, "Gato ocioso não agenda piscada no painel")
+      timer.interval = 60
+      tryVerify(function() { return cat.blinking }, 500, "Gato ocioso não piscou no painel")
+      tryVerify(function() { return cat.rows[34].slice(17, 30).indexOf("I") < 0 }, 500,
+                "Olho do gato continuou aberto no painel")
     }
 
     // Regressão: prévias do seletor apareciam vazias
@@ -93,10 +154,10 @@ Item {
       panel.screen = "agents"
       Quickshell.readFiles = true
       var scan = test.find(panel, "characterScan")
-      scan.stdout.text = ["computer", "cat", "robot", "dog", "axolotl"].map(function(id) {
+      scan.stdout.text = ["computer", "cat", "robot", "dog", "axolotl", "owl"].map(function(id) {
         return panel.builtinCharactersDir + "/" + id + ".json\t20000\t1" }).join("\n") + "\n"
       scan.stdout.streamFinished()
-      tryVerify(function() { return panel.characters.length === 5 })
+      tryVerify(function() { return panel.characters.length === 6 })
       wait(100)
       panel.characters.forEach(function(item) {
         var pet = test.find(panel, "preview-" + item.id)

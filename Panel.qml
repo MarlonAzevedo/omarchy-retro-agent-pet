@@ -4,6 +4,7 @@ import QtQuick.Shapes
 import QtQuick.Controls as Controls
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 import qs.Ui
 import qs.Commons as Commons
 import "Model.js" as Model
@@ -318,6 +319,13 @@ Panel {
   function open() { root.controller.show() }
   function close() { root.controller.hide() }
   function toggle() { if (root.opened) close(); else open() }
+  function handleCaptureLayer(event) {
+    if (root.opened && event && event.name === "openlayer" && String(event.data || "") === "omasnap") root.close()
+  }
+  Connections {
+    target: Hyprland
+    function onRawEvent(event) { root.handleCaptureLayer(event) }
+  }
   // Clique direito: abre o agente padrão, como no widget Agents
   function launchAgent() {
     if (root.bar) root.bar.run("omarchy-agent --pick")

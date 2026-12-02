@@ -17,6 +17,8 @@ Item {
   property color accentColor: "#79bdc5"
   property color warningColor: "#e06a59"
   property int frame: 0
+  property bool blinking: false
+  readonly property bool owlStyle: (definition || loadedDefinition) && (definition || loadedDefinition).style === "owl-pixel"
   readonly property bool wizardStyle: (definition || loadedDefinition) && (definition || loadedDefinition).style === "wizard-cat"
   readonly property var naturalPalette: width >= 32 || character === "cat" || wizardStyle ? ({
     computer: { outline: "#735e54", ink: "#24323b", body: "#bda48d", face: "#8ac5c7", accent: "#e3a16f" },
@@ -33,15 +35,22 @@ Item {
   // Falso para pets fora da tela (painel fechado); escondido também não anima
   property bool animate: true
   readonly property int frameCount: Math.max(width >= 64 ? 4 : 0, definition && Number(definition.frames) > 0 ? definition.frames : loadedDefinition && Number(loadedDefinition.frames) > 0 ? loadedDefinition.frames : 2)
-  readonly property var rows: Model.petRows(petState, frame, definition || loadedDefinition || character, width >= 64 ? 64 : width >= 32, mood)
+  readonly property var rows: Model.petRows(petState, frame, definition || loadedDefinition || character, width >= 64 ? 64 : width >= 32, mood, blinking)
   readonly property int gridSize: rows.length
-  readonly property int spriteInset: width >= 64 && (character === "computer" || character === "robot") ? Math.round(Math.min(width, height) / 16) : 0
+  readonly property int spriteInset: width >= 64 && (character === "computer" || character === "robot" || character === "axolotl" || character === "cat" || character === "dog" || wizardStyle) ? Math.round(Math.min(width, height) / 16) : 0
 
   implicitWidth: 16
   implicitHeight: 16
   clip: true
 
   function pixelColor(pixel) {
+    if (owlStyle) {
+      var owlColors = { O: "#181416", E: "#2f221f", S: "#57312a", B: "#854a32", H: "#b4744e",
+        T: "#da9c68", F: "#f9e5bb", G: "#fff9db", A: "#cf530c", N: "#e97d10",
+        I: "#fdb421", Y: "#ffdd45", K: "#144143", W: "#2a726c", V: "#64a289",
+        P: "#a5ce96", D: "#6b5b50", C: "#0f0f12", R: "#cb6046", L: "#f2be7f" }
+      return owlColors[pixel] || "transparent"
+    }
     if (pixel === "O") return paintOutlineColor
     if (pixel === "E" || pixel === "C") return paintInkColor
     if (pixel === "B") return paintBodyColor
@@ -50,6 +59,7 @@ Item {
     if (pixel === "T") return Qt.lighter(paintBodyColor, 1.08)
     if (pixel === "U") return Qt.darker(paintBodyColor, 1.13)
     if (pixel === "I") return "#ffe548"
+    if (pixel === "Q") return "#68c9e8"
     if (pixel === "J") return "#4d3569"
     if (pixel === "K") return "#121021"
     if (pixel === "N") return "#a77862"
@@ -77,13 +87,29 @@ Item {
 
   onPetStateChanged: {
     frame = 0
+    blinking = false
+    blinkEnd.stop()
   }
 
   Timer {
-    interval: root.petState === "working" || root.petState === "celebrate" ? 280 : root.petState === "attention" || root.petState === "limit" ? 420 : root.width >= 64 && (root.petState === "focus" || root.petState === "sleep" || root.petState === "petted") ? 650 : 0
+    interval: root.petState === "working" || root.petState === "celebrate" ? 280 : root.petState === "attention" || root.petState === "limit" ? 420 : root.width >= 64 && root.petState === "petted" ? 350 : root.width >= 64 && (root.petState === "focus" || root.petState === "sleep") ? 650 : 0
     running: interval > 0 && root.animate && root.visible
     repeat: true
     onTriggered: root.frame = (root.frame + 1) % (root.petState === "celebrate" ? Math.max(2, root.frameCount) : root.frameCount)
+  }
+
+  Timer {
+    id: blinkTimer
+    objectName: "blinkTimer"
+    interval: 1800
+    running: (root.character === "cat" || root.wizardStyle || root.owlStyle) && (root.petState === "working" || root.petState === "idle" && root.mood !== "cansado") && root.width >= 64 && root.animate && root.visible
+    repeat: true
+    onTriggered: { root.blinking = true; blinkEnd.restart() }
+  }
+  Timer {
+    id: blinkEnd
+    interval: 220
+    onTriggered: root.blinking = false
   }
 
   // Um só Canvas: um item por pixel custava ~20% de CPU com o pet animando
@@ -117,6 +143,27 @@ Item {
           }
           start = x
           current = pixel
+        }
+      }
+      if (root.petState === "petted" && size === 64 && (root.character === "computer" || root.character === "dog")) {
+        var unit = Math.max(1, Math.round(drawWidth / size))
+        if (root.character === "computer") {
+          var bolts = ["..II.", ".II..", "..I..", ".II..", "II..."]
+          var phase = root.frame % 4
+          var boltLeft = Math.round(width / 2) - 8 * unit + (phase % 2) * unit
+          var boltRight = Math.round(width / 2) + 3 * unit - (phase % 2) * unit
+          ctx.fillStyle = root.pixelColor("I")
+          for (var boltY = 0; boltY < bolts.length; boltY++) for (var boltX = 0; boltX < 5; boltX++)
+            if (bolts[boltY].charAt(boltX) === "I") {
+              ctx.fillRect(boltLeft + boltX * unit, 2 + (phase >= 2 ? 1 : 0) + boltY * unit, unit, unit)
+              ctx.fillRect(boltRight + boltX * unit, 3 + (phase % 2) + boltY * unit, unit, unit)
+            }
+        } else {
+          var heart = ["..AA..AA..", ".AAAAAAAA.", "AAAAAAAAAA", ".AAAAAAAA.", "....AA...."]
+          var heartLeft = Math.round((width - 10 * unit) / 2), heartTop = Math.max(1, Math.round(inset / 4))
+          ctx.fillStyle = root.paintAccentColor
+          for (var heartY = 0; heartY < heart.length; heartY++) for (var heartX = 0; heartX < 10; heartX++)
+            if (heart[heartY].charAt(heartX) === "A") ctx.fillRect(heartLeft + heartX * unit, heartTop + heartY * unit, unit, unit)
         }
       }
     }

@@ -8,7 +8,7 @@ Window {
   width: 400; height: 700; visible: true; color: "#000"
   Loader { id: loader; source: "../../Panel.qml" }
   // "tela@agente" escolhe o agente dos gráficos; "tela#foco" mostra um foco em andamento
-  property var screens: ["home", "sessions", "limits", "attention", "agents", "home@codex", "limits@codex", "usage", "usage@codex", "about", "home#foco", "home!en", "agents!en", "attention!en", "home~cat", "home~robot", "home~dog", "home~axolotl", "agents~dog", "agents~axolotl", "agents!en~robot", "sessions@many", "home~computer#idle", "home~cat#idle", "home~robot#idle", "home~dog#idle", "home~axolotl#idle"]
+  property var screens: ["home", "sessions", "limits", "attention", "agents", "home@codex", "limits@codex", "usage", "usage@codex", "about", "home#foco", "home!en", "agents!en", "attention!en", "home~cat", "home~robot", "home~dog", "home~axolotl", "home~owl", "agents~dog", "agents~axolotl", "agents!en~robot", "sessions@many", "home~computer#idle", "home~cat#idle", "home~robot#idle", "home~dog#idle", "home~axolotl#idle", "home~owl#idle"]
   readonly property string outDir: Qt.application.arguments[Qt.application.arguments.length - 1]
   property int step: 0
   // Últimos 7 dias terminando hoje
@@ -55,7 +55,7 @@ Window {
         // Personagens vêm dos JSON reais; o Process de teste não roda o find
         Quickshell.readFiles = true
         var scan = w.findNamed(p, "characterScan")
-        scan.stdout.text = ["computer", "cat", "robot", "dog", "axolotl"].map(function(id) {
+        scan.stdout.text = ["computer", "cat", "robot", "dog", "axolotl", "owl"].map(function(id) {
           return p.builtinCharactersDir + "/" + id + ".json\t20000\t1" }).join("\n") + "\n"
         scan.stdout.streamFinished()
         return
@@ -81,7 +81,7 @@ Window {
         }
         p.pomodoro = focused ? ({ work_min: 25, break_min: 5, rounds: 4, started_at: now - 35 * 60000 - 6 * 60000 - 32000, paused_at: null }) : ({})
       } else {
-        if (p.characters.length < 5) {
+        if (p.characters.length < 6) {
           console.error("Personagens não carregados; verifique QML_XHR_ALLOW_FILE_READ=1")
           Qt.exit(1)
           return

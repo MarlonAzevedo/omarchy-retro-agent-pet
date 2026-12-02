@@ -35,6 +35,18 @@ class PainelPersonagemTests(unittest.TestCase):
             (characters / "custom.json").write_text(json.dumps(character), encoding="utf-8")
             run_qml(self, "test_choosing_user_character", temp)
 
+    def test_screenshot_overlay_dismisses_live_panel(self):
+        with tempfile.TemporaryDirectory() as temp:
+            run_qml(self, "test_screenshot_overlay_dismisses_live_panel", temp)
+
+    def test_cat_blinks_while_awake(self):
+        with tempfile.TemporaryDirectory() as temp:
+            run_qml(self, "test_cat_blinks_while_awake", temp)
+
+    def test_idle_cat_blinks_in_home_panel(self):
+        with tempfile.TemporaryDirectory() as temp:
+            run_qml(self, "test_idle_cat_blinks_in_home_panel", temp)
+
     def test_petting_gesture(self):
         with tempfile.TemporaryDirectory() as temp:
             run_qml(self, "test_petting_gesture", temp)
@@ -73,7 +85,7 @@ def read_ppm(path):
 
 
 class PetEscalaTests(unittest.TestCase):
-    def test_computer_and_robot_have_top_padding(self):
+    def test_pets_have_top_padding_for_above_head_animation(self):
         with tempfile.TemporaryDirectory() as temp:
             output = Path(temp) / "pets.ppm"
             env = dict(os.environ, QT_QPA_PLATFORM="offscreen", QML_XHR_ALLOW_FILE_READ="1",
@@ -82,15 +94,45 @@ class PetEscalaTests(unittest.TestCase):
                                     env=env, cwd=ROOT, text=True, capture_output=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             magic, width, height, maxval, pixels = output.read_bytes().split(maxsplit=4)
-            self.assertEqual((magic, int(width), int(height), maxval), (b"P6", 384, 192, b"255"))
+            self.assertEqual((magic, int(width), int(height), maxval), (b"P6", 960, 192, b"255"))
             background = bytes((7, 11, 28))
-            for x_start in (0, 192):
-                self.assertTrue(all(pixels[(y * 384 + x) * 3:(y * 384 + x) * 3 + 3] == background
-                                    for y in range(10) for x in range(x_start, x_start + 192)),
+            for x_start in (0, 192, 384, 576, 768):
+                self.assertTrue(all(pixels[(y * 960 + x) * 3:(y * 960 + x) * 3 + 3] == background
+                                    for y in range(2 if x_start == 0 else 3 if x_start == 768 else 10) for x in range(x_start, x_start + 192)),
                                 f"Pet em x={x_start} encosta na borda superior")
-                self.assertTrue(any(pixels[(y * 384 + x) * 3:(y * 384 + x) * 3 + 3] != background
+                self.assertTrue(any(pixels[(y * 960 + x) * 3:(y * 960 + x) * 3 + 3] != background
                                     for y in range(30, 160) for x in range(x_start, x_start + 192)),
                                 f"Pet em x={x_start} não apareceu")
+            def pixel(x, y):
+                offset = (y * 960 + x) * 3
+                return pixels[offset:offset + 3]
+            lightning = bytes((255, 229, 72))
+            water = bytes((104, 201, 232))
+            self.assertGreater(sum(pixel(x, y) == lightning for y in range(3, 20) for x in range(65, 125)), 15,
+                               "Computador sem raios acima da cabeça")
+            self.assertGreater(sum(pixel(x, y) == water for y in range(12, 31) for x in range(384 + 55, 384 + 137)), 15,
+                               "Axolote sem gotas de água")
+            self.assertEqual(pixel(768 + 87, 4), bytes((217, 142, 119)), "Cachorro perdeu o coração")
+            self.assertEqual(pixel(768 + 96, 20), background, "Coração do cachorro encosta na cabeça")
+
+    def test_petted_animation_frames_keep_clear_edges(self):
+        with tempfile.TemporaryDirectory() as temp:
+            env = dict(os.environ, QT_QPA_PLATFORM="offscreen", QML_XHR_ALLOW_FILE_READ="1",
+                       QML_IMPORT_PATH=str(ROOT / "testes" / "painel" / "imports"))
+            for frame in range(1, 4):
+                output = Path(temp) / f"pets-{frame}.ppm"
+                result = subprocess.run(["qml6", str(ROOT / "testes" / "painel" / "pet-top-margin.qml"),
+                                         "--", str(frame), str(output)],
+                                        env=env, cwd=ROOT, text=True, capture_output=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                magic, width, height, maxval, pixels = output.read_bytes().split(maxsplit=4)
+                self.assertEqual((magic, int(width), int(height), maxval), (b"P6", 960, 192, b"255"))
+                background = bytes((7, 11, 28))
+                for x_start, top in ((0, 2), (192, 10), (384, 10), (576, 10), (768, 3)):
+                    for y in list(range(top)) + list(range(182, 192)):
+                        self.assertTrue(all(pixels[(y * 960 + x) * 3:(y * 960 + x) * 3 + 3] == background
+                                            for x in range(x_start, x_start + 192)),
+                                        f"Quadro {frame}: pet em x={x_start} toca a borda y={y}")
 
     # Regressão: em escala fracionária (1,25/1,5) o Canvas misturava a borda do pixel com o fundo
     def test_pet_crisp_on_scaled_screen(self):
