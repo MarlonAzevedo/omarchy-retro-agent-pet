@@ -43,11 +43,13 @@ TEXT_TOOLS = {"Bash": "command", "Grep": "pattern", "Glob": "pattern", "WebSearc
 
 
 def _state_root():
-    return Path.home() / ".local" / "state" / "agent-pet"
+    base = os.environ.get("XDG_STATE_HOME")
+    return (Path(base) if base else Path.home() / ".local" / "state") / "agent-pet"
 
 
 def _config_path():
-    return Path.home() / ".config" / "agent-pet" / "config.json"
+    base = os.environ.get("XDG_CONFIG_HOME")
+    return (Path(base) if base else Path.home() / ".config") / "agent-pet" / "config.json"
 
 
 def _session_path(state_root, session_id, agent="claude"):
@@ -190,7 +192,7 @@ def _watch_end(pid, path):
 
 
 def _drop_process_sessions(state_root, agent, pid, keep):
-    # Conversa nova no mesmo processo ou processo que já saiu (ex.: reinício da máquina)
+    # Remove sessões de processos que já morreram; no agy, também troca de conversa no mesmo processo
     for path in (state_root / "sessions").glob("*.json"):
         if path == keep:
             continue
@@ -199,7 +201,11 @@ def _drop_process_sessions(state_root, agent, pid, keep):
         except (OSError, ValueError):
             continue
         old_pid = old.get("pid")
-        if old.get("agent") == agent and isinstance(old_pid, int) and (old_pid == pid or not os.path.exists(f"/proc/{old_pid}")):
+        if not isinstance(old_pid, int):
+            continue
+        dead = not os.path.exists(f"/proc/{old_pid}")
+        replaced_agy = agent == "agy" and old.get("agent") == "agy" and old_pid == pid
+        if dead or replaced_agy:
             path.unlink(missing_ok=True)
 
 
@@ -257,7 +263,7 @@ def handle_event(event, state_root=None, config_path=None, now_ms=None, agent="c
                 return 0
 
             # Conversa retomada no agy não manda SessionStart: começa no primeiro evento do processo
-            if event_name == "SessionStart" or (pid and (session is None or session.get("pid") != pid)):
+            if event_name == "SessionStart" or (agent == "agy" and pid and (session is None or session.get("pid") != pid)):
                 if pid:
                     _drop_process_sessions(state_root, agent, pid, session_path)
                     watch = session is None or session.get("pid") != pid
@@ -280,6 +286,10 @@ def handle_event(event, state_root=None, config_path=None, now_ms=None, agent="c
                     session["pid"] = pid
             elif session is None:
                 return 0
+            elif pid and session.get("pid") != pid:
+                _drop_process_sessions(state_root, agent, pid, session_path)
+                session["pid"] = pid
+                watch = True
 
             if event_name == "PreInvocation":
                 # agy chama o modelo várias vezes por turno; a primeira abre o turno
@@ -412,6 +422,8 @@ def main(argv=None):
         # No agy, código 1 no PreToolUse pode barrar a ferramenta: o pet nunca atrapalha o agente
         handle_event(event, agent=agent)
         return 0
+    if isinstance(event, dict) and "pid" not in event:
+        event["pid"] = _agent_pid()
     return handle_event(event, agent=agent)
 
 

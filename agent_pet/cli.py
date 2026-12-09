@@ -19,7 +19,7 @@ def valid_character(item, filename):
         return False
     if not isinstance(item.get("name"), dict) or type(item.get("frames")) is not int or not 1 <= item["frames"] <= 4:
         return False
-    if item.get("style") == "owl-pixel":
+    if item.get("style") in {"owl-pixel", "dragon-pixel"}:
         art = item.get("art64")
         return isinstance(art, list) and len(art) == 64 and all(
             isinstance(row, str) and re.fullmatch(r"[.OESBHTFGANIYKWVPDCRL]{64}", row) for row in art)

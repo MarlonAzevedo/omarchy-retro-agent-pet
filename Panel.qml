@@ -121,13 +121,34 @@ Panel {
     root.characters = Model.characterList(builtins, user)
     Model.setCharacters(builtins, user)
   }
-  // Uso e limites vêm do Main.qml do widget Agents do Omarchy: ele roda os coletores
-  // e descobre os registros, então o Agents pode ficar desativado na barra
+  // Uso e limites vêm do Main.qml do widget Agents do Omarchy: uma única instância
+  // compartilhada entre monitores com ciclo de 5 min evita coletas dobradas
+  property bool ownsUsage: false
+  property var sharedUsage: null
   Loader {
     id: usageLoader
+    objectName: "usageLoader"
+    active: root.ownsUsage
     source: Quickshell.shellDir + "/plugins/agents/Main.qml"
+    onLoaded: {
+      root.applyUsageSettings()
+      Model.publishUsage(root, item)
+    }
+    onItemChanged: if (!item && root.ownsUsage) Model.publishUsage(root, null)
   }
-  readonly property var usage: usageLoader.item
+  readonly property var usage: root.sharedUsage || usageLoader.item
+  function applyUsageSettings() {
+    if (root.ownsUsage && usageLoader.item && "settings" in usageLoader.item)
+      usageLoader.item.settings = Model.usageSettings(root.settings)
+  }
+  function refreshUsage(force) {
+    if (!root.usage) return
+    if (!force && !Model.claimUsageRefresh(Date.now())) return
+    if (typeof root.usage.refreshAll === "function") root.usage.refreshAll(force === true)
+    else if (typeof root.usage.refreshLimits === "function") root.usage.refreshLimits()
+  }
+  onUsageChanged: if (usage) root.collectUsage()
+  onSettingsChanged: root.applyUsageSettings()
   Connections {
     target: root.usage
     function onDataRevisionChanged() { root.collectUsage() }
@@ -334,19 +355,18 @@ Panel {
   onOpenedChanged: {
     if (!opened) return
     if (!characterScan.running) characterScan.running = true
-    if (root.usage) {
-      if (typeof root.usage.refreshAll === "function") root.usage.refreshAll(false)
-      else if (typeof root.usage.refreshLimits === "function") root.usage.refreshLimits()
-    }
+    root.refreshUsage(false)
     if (!hooksSetup.running) hooksCheck.running = true
   }
 
   onAttentionChanged: root.screen = root.attention ? "attention" : (root.screen === "attention" ? "home" : root.screen)
   Component.onCompleted: {
+    Model.joinUsage(root)
     root.petState = root.computedPetState
     root.observeCelebration()
     if (root.attention) root.screen = "attention"
   }
+  Component.onDestruction: Model.leaveUsage(root)
   onDailyChanged: root.observeCelebration()
   function observeCelebration() {
     var current = { state: root.computedPetState, focus: root.focusInfo ? root.focusInfo.phase : "",
@@ -413,10 +433,11 @@ Panel {
     }
     Column {
       anchors.centerIn: parent
-      Text { anchors.horizontalCenter: parent.horizontalCenter; text: Math.round(gauge.percent) + "%"; color: root.foreground; font.pixelSize: Math.round(gauge.size / 5); font.bold: true }
-      Text { anchors.horizontalCenter: parent.horizontalCenter; text: gauge.caption; color: root.dim; font.pixelSize: Math.max(12, Math.round(gauge.size / 12)) }
+      Text { textFormat: Text.PlainText; anchors.horizontalCenter: parent.horizontalCenter; text: Math.round(gauge.percent) + "%"; color: root.foreground; font.pixelSize: Math.round(gauge.size / 5); font.bold: true }
+      Text { textFormat: Text.PlainText; anchors.horizontalCenter: parent.horizontalCenter; text: gauge.caption; color: root.dim; font.pixelSize: Math.max(12, Math.round(gauge.size / 12)) }
     }
     Text {
+      textFormat: Text.PlainText
       anchors.horizontalCenter: parent.horizontalCenter
       anchors.bottom: parent.bottom
       text: Model.resetLabel(gauge.limit.resetsAt, root.nowMs, root.language)
@@ -433,7 +454,7 @@ Panel {
     property bool labels: true
     readonly property real percent: Model.limitPercent(limit, root.nowMs)
     spacing: 6
-    Text { visible: limitBar.labels; text: Model.windowShort(limitBar.limit.label); color: root.dim; font.pixelSize: 11 }
+    Text { textFormat: Text.PlainText; visible: limitBar.labels; text: Model.windowShort(limitBar.limit.label); color: root.dim; font.pixelSize: 11 }
     Rectangle {
       Layout.fillWidth: true
       Layout.preferredHeight: 5
@@ -441,7 +462,7 @@ Panel {
       color: Qt.alpha(root.foreground, 0.12)
       Rectangle { width: parent.width * limitBar.percent / 100; height: parent.height; radius: 3; color: limitBar.percent >= 90 ? root.urgent : limitBar.tint }
     }
-    Text { visible: limitBar.labels; text: Math.round(limitBar.percent) + "%"; color: root.foreground; font.pixelSize: 12; font.bold: true }
+    Text { textFormat: Text.PlainText; visible: limitBar.labels; text: Math.round(limitBar.percent) + "%"; color: root.foreground; font.pixelSize: 12; font.bold: true }
   }
 
   // Botão em forma de chip; strong destaca o selecionado
@@ -454,7 +475,7 @@ Panel {
     implicitHeight: 22
     radius: 11
     color: strong ? Qt.alpha(Commons.Color.accent, 0.2) : Qt.alpha(root.foreground, chipHover.hovered ? 0.12 : 0.06)
-    Text { id: chipText; anchors.centerIn: parent; text: chip.label; color: chip.strong ? Commons.Color.accent : root.dim; font.pixelSize: 11; font.bold: chip.strong }
+    Text { textFormat: Text.PlainText; id: chipText; anchors.centerIn: parent; text: chip.label; color: chip.strong ? Commons.Color.accent : root.dim; font.pixelSize: 11; font.bold: chip.strong }
     TapHandler { onTapped: chip.clicked() }
     HoverHandler { id: chipHover; cursorShape: Qt.PointingHandCursor }
   }
@@ -504,7 +525,7 @@ Panel {
     property color tint: Commons.Color.accent
     Layout.fillWidth: true
     spacing: 6
-    Text { text: usageRow.label; color: usageRow.strong ? root.foreground : root.dim; font.pixelSize: 12; font.bold: usageRow.strong; elide: Text.ElideRight; Layout.preferredWidth: usageRow.labelWidth }
+    Text { textFormat: Text.PlainText; text: usageRow.label; color: usageRow.strong ? root.foreground : root.dim; font.pixelSize: 12; font.bold: usageRow.strong; elide: Text.ElideRight; Layout.preferredWidth: usageRow.labelWidth }
     Rectangle {
       Layout.fillWidth: true
       Layout.preferredHeight: 5
@@ -512,7 +533,7 @@ Panel {
       color: Qt.alpha(root.foreground, 0.12)
       Rectangle { width: parent.width * usageRow.share; height: parent.height; radius: 3; color: usageRow.tint }
     }
-    Text { text: usageRow.value; color: usageRow.strong ? root.foreground : root.dim; font.pixelSize: 12; font.bold: usageRow.strong; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 44 }
+    Text { textFormat: Text.PlainText; text: usageRow.value; color: usageRow.strong ? root.foreground : root.dim; font.pixelSize: 12; font.bold: usageRow.strong; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 44 }
   }
 
   // Tokens no formato do Omarchy (1.5M); sem o Main.qml, o número cru
@@ -526,8 +547,9 @@ Panel {
     property string url: ""
     Layout.fillWidth: true
     spacing: 8
-    Text { text: credit.label; color: root.dim; font.pixelSize: 12; Layout.preferredWidth: 70 }
+    Text { textFormat: Text.PlainText; text: credit.label; color: root.dim; font.pixelSize: 12; Layout.preferredWidth: 70 }
     Text {
+      textFormat: Text.PlainText
       text: credit.value
       color: credit.url ? Commons.Color.accent : root.foreground
       font.pixelSize: 12
@@ -551,7 +573,7 @@ Panel {
     implicitWidth: menuLabel.implicitWidth + 8
     implicitHeight: 28
     Rectangle { anchors.fill: parent; radius: 6; color: Qt.alpha(Commons.Color.accent, menuItem.current ? 0.18 : (hover.hovered ? 0.08 : 0)) }
-    Text { id: menuLabel; anchors.centerIn: parent; text: menuItem.label; color: menuItem.current ? Commons.Color.accent : root.dim; font.pixelSize: 11; font.bold: menuItem.current }
+    Text { textFormat: Text.PlainText; id: menuLabel; anchors.centerIn: parent; text: menuItem.label; color: menuItem.current ? Commons.Color.accent : root.dim; font.pixelSize: 11; font.bold: menuItem.current }
     Rectangle { visible: menuItem.badge; width: 6; height: 6; radius: 3; color: root.urgent; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 4 }
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
     TapHandler { onTapped: root.screen = menuItem.target }
@@ -560,6 +582,7 @@ Panel {
   // Cabeçalho das telas
   // fillWidth faz a coluna da tela ocupar a largura toda mesmo sem outros filhos largos
   component ScreenHeader: Text {
+    textFormat: Text.PlainText
     required property string title
     property color titleColor: root.dim
     Layout.fillWidth: true
@@ -611,6 +634,7 @@ Panel {
 
   // Minutos restantes do foco ao lado do ícone (barra horizontal)
   Text {
+    textFormat: Text.PlainText
     id: focusCount
     visible: !!root.focusInfo && !(root.bar && root.bar.vertical)
     anchors.left: button.right
@@ -674,9 +698,11 @@ Panel {
           Pet {
             objectName: "homePet"
             animate: root.opened
+            implicitWidth: root.focusInfo ? 160 : 192
+            implicitHeight: implicitWidth
             Layout.alignment: Qt.AlignHCenter
-            Layout.preferredWidth: root.focusInfo ? 160 : 192
-            Layout.preferredHeight: Layout.preferredWidth
+            Layout.preferredWidth: implicitWidth
+            Layout.preferredHeight: implicitHeight
             character: root.character
             definition: root.characterDefinition
             petState: root.petState
@@ -721,7 +747,7 @@ Panel {
               }
             }
           }
-          Text { text: root.tr("noLimitData"); visible: root.agentLimits.length === 0; color: root.dim; Layout.alignment: Qt.AlignHCenter }
+          Text { textFormat: Text.PlainText; text: root.tr("noLimitData"); visible: root.agentLimits.length === 0; color: root.dim; Layout.alignment: Qt.AlignHCenter }
           // Foco/pomodoro: atalhos para iniciar; em andamento, etapa, tempo e controles
           Rectangle {
             Layout.fillWidth: true
@@ -737,8 +763,8 @@ Panel {
                 visible: !root.focusInfo
                 Layout.fillWidth: true
                 spacing: 6
-                Text { text: root.tr("focus"); color: root.foreground; font.pixelSize: 13; font.bold: true }
-                Text { text: "× " + (Number(root.config.focus_rounds) || 4); color: root.dim; font.pixelSize: 11 }
+                Text { textFormat: Text.PlainText; text: root.tr("focus"); color: root.foreground; font.pixelSize: 13; font.bold: true }
+                Text { textFormat: Text.PlainText; text: "× " + (Number(root.config.focus_rounds) || 4); color: root.dim; font.pixelSize: 11 }
                 Item { Layout.fillWidth: true }
                 ActionChip { label: "25/5"; onClicked: root.startFocus(25, 5) }
                 ActionChip { label: "50/10"; onClicked: root.startFocus(50, 10) }
@@ -747,13 +773,14 @@ Panel {
                 visible: !!root.focusInfo
                 Layout.fillWidth: true
                 Text {
+                  textFormat: Text.PlainText
                   text: root.focusInfo ? root.trf(root.focusInfo.phase === "break" ? "breakRound" : "focusRound", [root.focusInfo.round, root.focusInfo.rounds]) + (root.focusInfo.paused ? root.tr("paused") : "") : ""
                   color: root.focusInfo && root.focusInfo.phase === "break" ? root.dim : root.foreground
                   font.pixelSize: 13
                   font.bold: true
                 }
                 Item { Layout.fillWidth: true }
-                Text { text: root.focusInfo ? Model.focusClock(root.focusInfo.remainingMs) : ""; color: root.foreground; font.pixelSize: 18; font.bold: true }
+                Text { textFormat: Text.PlainText; text: root.focusInfo ? Model.focusClock(root.focusInfo.remainingMs) : ""; color: root.foreground; font.pixelSize: 18; font.bold: true }
               }
               Rectangle {
                 visible: !!root.focusInfo
@@ -776,6 +803,7 @@ Panel {
             }
           }
           Text {
+            textFormat: Text.PlainText
             objectName: "todaySummary"
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
@@ -810,7 +838,7 @@ Panel {
             delegate: Rectangle {
               id: card
               required property var modelData
-              readonly property color statusColor: modelData.status === "attention" ? root.urgent : modelData.status === "working" ? Commons.Color.accent : root.dim
+              readonly property color statusColor: modelData.status === "attention" ? root.urgent : modelData.status === "working" && !Model.isStaleWorking(modelData, root.nowMs) ? Commons.Color.accent : root.dim
               readonly property var elapsed: Model.sessionElapsed(modelData, root.nowMs)
               Layout.fillWidth: true
               implicitHeight: cardText.implicitHeight + 16
@@ -828,12 +856,13 @@ Panel {
                 RowLayout {
                   spacing: 6
                   Rectangle { width: 7; height: 7; radius: 4; color: card.statusColor }
-                  Text { text: Model.sessionName(card.modelData); color: root.foreground; font.pixelSize: 15; font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
-                  Text { text: Model.agentLabel(card.modelData); color: root.dim; font.pixelSize: 10 }
+                  Text { textFormat: Text.PlainText; text: Model.sessionName(card.modelData); color: root.foreground; font.pixelSize: 15; font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
+                  Text { textFormat: Text.PlainText; text: Model.agentLabel(card.modelData); color: root.dim; font.pixelSize: 10 }
                 }
-                Text { text: Model.activityText(card.modelData, root.language); color: card.modelData.status === "attention" ? root.urgent : root.dim; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
+                Text { textFormat: Text.PlainText; text: Model.activityText(card.modelData, root.language, root.nowMs); color: card.modelData.status === "attention" ? root.urgent : root.dim; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
               }
               Text {
+                textFormat: Text.PlainText
                 id: elapsedText
                 anchors.right: parent.right
                 anchors.rightMargin: 10
@@ -845,10 +874,11 @@ Panel {
               }
             }
           }
-          Text { text: root.tr("noSessions"); visible: root.shownSessions.length === 0; color: root.dim; Layout.alignment: Qt.AlignHCenter }
+          Text { textFormat: Text.PlainText; text: root.tr("noSessions"); visible: root.shownSessions.length === 0; color: root.dim; Layout.alignment: Qt.AlignHCenter }
           Text {
+            textFormat: Text.PlainText
             Layout.alignment: Qt.AlignHCenter
-            text: root.trf("sessionsSummary", [Model.runningCount(root.shownSessions), root.shownSessions.length])
+            text: root.trf("sessionsSummary", [Model.runningCount(root.shownSessions, root.nowMs), root.shownSessions.length])
             color: Commons.Color.accent
             font.pixelSize: 12
             font.bold: true
@@ -872,6 +902,7 @@ Panel {
             limit: parent.main || ({})
           }
           Text {
+            textFormat: Text.PlainText
             visible: parent.depletion !== null
             Layout.alignment: Qt.AlignHCenter
             text: root.trf("depletion", [Qt.formatTime(new Date(parent.depletion || 0), "hh:mm")])
@@ -886,9 +917,10 @@ Panel {
               spacing: 2
               RowLayout {
                 Layout.fillWidth: true
-                Text { text: modelData.label || root.tr("limit"); color: root.foreground; font.pixelSize: 12 }
+                Text { textFormat: Text.PlainText; text: modelData.label || root.tr("limit"); color: root.foreground; font.pixelSize: 12 }
                 Item { Layout.fillWidth: true }
                 Text {
+                  textFormat: Text.PlainText
                   text: Math.round(Model.limitPercent(modelData, root.nowMs)) + "%" + (Model.resetLabel(modelData.resetsAt, root.nowMs, root.language) ? " · " + Model.resetLabel(modelData.resetsAt, root.nowMs, root.language) : "")
                   color: root.dim
                   font.pixelSize: 12
@@ -897,7 +929,7 @@ Panel {
               LimitBar { Layout.fillWidth: true; limit: modelData; tint: root.secondTint; labels: false }
             }
           }
-          Text { text: root.tr("noLimitData"); visible: root.agentLimits.length === 0; color: root.dim; Layout.alignment: Qt.AlignHCenter }
+          Text { textFormat: Text.PlainText; text: root.tr("noLimitData"); visible: root.agentLimits.length === 0; color: root.dim; Layout.alignment: Qt.AlignHCenter }
         }
 
         // Uso: plano, hoje, tokens por dia e por modelo, como no widget Agents
@@ -912,6 +944,7 @@ Panel {
           ScreenHeader { title: root.tr("usage") }
           AgentTabs { records: root.usageList }
           Text {
+            textFormat: Text.PlainText
             visible: !!usageScreen.record
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
@@ -923,6 +956,7 @@ Panel {
             elide: Text.ElideRight
           }
           Text {
+            textFormat: Text.PlainText
             visible: !!usageScreen.record
             Layout.alignment: Qt.AlignHCenter
             text: usageScreen.record ? root.trf("usageToday", [Number(usageScreen.record.todayPrompts || 0),
@@ -930,7 +964,7 @@ Panel {
             color: root.dim
             font.pixelSize: 12
           }
-          Text { visible: usageScreen.days.length > 0; text: root.tr("tokensPerDay"); color: root.dim; font.pixelSize: 11; font.bold: true }
+          Text { textFormat: Text.PlainText; visible: usageScreen.days.length > 0; text: root.tr("tokensPerDay"); color: root.dim; font.pixelSize: 11; font.bold: true }
           Repeater {
             model: usageScreen.days
             delegate: UsageRow {
@@ -941,7 +975,7 @@ Panel {
               strong: modelData.today
             }
           }
-          Text { visible: usageScreen.models.length > 0; text: root.tr("tokensPerModel"); color: root.dim; font.pixelSize: 11; font.bold: true }
+          Text { textFormat: Text.PlainText; visible: usageScreen.models.length > 0; text: root.tr("tokensPerModel"); color: root.dim; font.pixelSize: 11; font.bold: true }
           Repeater {
             model: usageScreen.models
             delegate: UsageRow {
@@ -953,7 +987,7 @@ Panel {
               tint: root.secondTint
             }
           }
-          Text { text: root.tr("noUsage"); visible: !usageScreen.record; color: root.dim; Layout.alignment: Qt.AlignHCenter }
+          Text { textFormat: Text.PlainText; text: root.tr("noUsage"); visible: !usageScreen.record; color: root.dim; Layout.alignment: Qt.AlignHCenter }
         }
 
         // Precisa de você: sessão mais urgente e o que ela pediu
@@ -965,8 +999,8 @@ Panel {
           readonly property var first: waiting.length ? waiting[0] : null
           readonly property var elapsed: first ? Model.sessionElapsed(first, root.nowMs) : null
           ScreenHeader { title: root.tr("needsYou"); titleColor: root.urgent }
-          Text { text: parent.first ? Model.sessionName(parent.first) : ""; color: root.foreground; font.pixelSize: 26; font.bold: true; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter; Layout.fillWidth: true }
-          Text { text: parent.first ? Model.activityText(parent.first, root.language) : ""; color: root.urgent; font.pixelSize: 14; Layout.alignment: Qt.AlignHCenter }
+          Text { textFormat: Text.PlainText; text: parent.first ? Model.sessionName(parent.first) : ""; color: root.foreground; font.pixelSize: 26; font.bold: true; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter; Layout.fillWidth: true }
+          Text { textFormat: Text.PlainText; text: parent.first ? Model.activityText(parent.first, root.language) : ""; color: root.urgent; font.pixelSize: 14; Layout.alignment: Qt.AlignHCenter }
           Rectangle {
             visible: !!parent.first && parent.first.attention_reason === "permission"
             Layout.fillWidth: true
@@ -974,6 +1008,7 @@ Panel {
             radius: 6
             color: Qt.alpha(root.foreground, 0.08)
             Text {
+              textFormat: Text.PlainText
               id: permissionLabel
               anchors.fill: parent
               anchors.margins: 8
@@ -984,15 +1019,16 @@ Panel {
               horizontalAlignment: Text.AlignHCenter
             }
           }
-          Text { text: parent.elapsed === null ? "" : root.trf("waitingFor", [Model.shortDuration(parent.elapsed)]); color: root.dim; font.pixelSize: 12; Layout.alignment: Qt.AlignHCenter }
-          Text { text: root.trf("answerIn", [parent.first ? Model.agentLabel(parent.first) : root.tr("agent")]); color: root.dim; font.pixelSize: 11; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter; Layout.fillWidth: true }
+          Text { textFormat: Text.PlainText; text: parent.elapsed === null ? "" : root.trf("waitingFor", [Model.shortDuration(parent.elapsed)]); color: root.dim; font.pixelSize: 12; Layout.alignment: Qt.AlignHCenter }
+          Text { textFormat: Text.PlainText; text: root.trf("answerIn", [parent.first ? Model.agentLabel(parent.first) : root.tr("agent")]); color: root.dim; font.pixelSize: 11; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter; Layout.fillWidth: true }
           Text {
-            text: [parent.waiting.length > 1 ? root.trf("moreWaiting", [parent.waiting.length - 1]) : "", Model.runningCount(root.shownSessions) ? root.trf("moreRunning", [Model.runningCount(root.shownSessions)]) : ""].filter(function(item) { return item }).join(" · ")
+            textFormat: Text.PlainText
+            text: [parent.waiting.length > 1 ? root.trf("moreWaiting", [parent.waiting.length - 1]) : "", Model.runningCount(root.shownSessions, root.nowMs) ? root.trf("moreRunning", [Model.runningCount(root.shownSessions, root.nowMs)]) : ""].filter(function(item) { return item }).join(" · ")
             color: root.dim
             font.pixelSize: 12
             Layout.alignment: Qt.AlignHCenter
           }
-          Text { text: root.tr("noRequest"); visible: !parent.first; color: root.dim; Layout.alignment: Qt.AlignHCenter }
+          Text { textFormat: Text.PlainText; text: root.tr("noRequest"); visible: !parent.first; color: root.dim; Layout.alignment: Qt.AlignHCenter }
         }
 
         // Agentes: todos os registros de uso do Omarchy, com opção de mostrar/ocultar
@@ -1022,8 +1058,9 @@ Panel {
                 anchors.leftMargin: 10
                 anchors.rightMargin: 8
                 spacing: 2
-                Text { text: (agentCard.modelData.name || agentCard.modelData.id) + (agentCard.modelData.tierLabel ? " · " + agentCard.modelData.tierLabel : ""); color: root.foreground; font.pixelSize: 14; font.bold: true }
+                Text { textFormat: Text.PlainText; text: (agentCard.modelData.name || agentCard.modelData.id) + (agentCard.modelData.tierLabel ? " · " + agentCard.modelData.tierLabel : ""); color: root.foreground; font.pixelSize: 14; font.bold: true }
                 Text {
+                  textFormat: Text.PlainText
                   readonly property int sessionCount: root.sessions.filter(function(session) { return (session.agent || "claude") === agentCard.modelData.id }).length
                   text: (agentCard.limits.length
                     ? agentCard.limits.map(function(limit) { return Model.windowShort(limit.label) + " " + Math.round(Model.limitPercent(limit, root.nowMs)) + "%" }).join(" · ")
@@ -1045,7 +1082,7 @@ Panel {
               }
             }
           }
-          Text { text: root.tr("noAgents"); visible: root.agentList.length === 0; color: root.dim; Layout.alignment: Qt.AlignHCenter }
+          Text { textFormat: Text.PlainText; text: root.tr("noAgents"); visible: root.agentList.length === 0; color: root.dim; Layout.alignment: Qt.AlignHCenter }
           RowLayout {
             Layout.fillWidth: true
             Layout.topMargin: 4
@@ -1054,8 +1091,8 @@ Panel {
             ColumnLayout {
               Layout.fillWidth: true
               spacing: 0
-              Text { text: root.tr("discreet"); color: root.foreground; font.pixelSize: 14; font.bold: true }
-              Text { text: root.tr("discreetHint"); color: root.dim; font.pixelSize: 11 }
+              Text { textFormat: Text.PlainText; text: root.tr("discreet"); color: root.foreground; font.pixelSize: 14; font.bold: true }
+              Text { textFormat: Text.PlainText; text: root.tr("discreetHint"); color: root.dim; font.pixelSize: 11 }
             }
             Toggle { on: root.discreet; onToggled: root.setConfig("discreet", !root.discreet) }
           }
@@ -1064,7 +1101,7 @@ Panel {
             Layout.leftMargin: 10
             Layout.rightMargin: 10
             spacing: 6
-            Text { text: root.tr("character"); color: root.foreground; font.pixelSize: 14; font.bold: true }
+            Text { textFormat: Text.PlainText; text: root.tr("character"); color: root.foreground; font.pixelSize: 14; font.bold: true }
             // Grade de 3: cinco cartões numa linha cortariam os nomes
             GridLayout {
               Layout.fillWidth: true
@@ -1091,7 +1128,7 @@ Panel {
                       objectName: "preview-" + characterCard.modelData.id
                       animate: root.opened
                       anchors.horizontalCenter: parent.horizontalCenter
-                      width: 32; height: 32
+                      width: 48; height: 48
                       character: characterCard.modelData.id
                       // modelData vira QVariantMap e perde os arrays JS; usa o objeto original
                       definition: root.characters[characterCard.index]
@@ -1105,6 +1142,7 @@ Panel {
                       warningColor: root.urgent
                     }
                     Text {
+                      textFormat: Text.PlainText
                       text: Model.characterName(characterCard.modelData, root.language)
                       width: characterCard.width - 8
                       color: root.foreground
@@ -1126,7 +1164,7 @@ Panel {
             Layout.rightMargin: 10
             spacing: 4
             readonly property string choice: root.config.language === "pt" || root.config.language === "en" ? root.config.language : "auto"
-            Text { text: root.tr("language"); color: root.foreground; font.pixelSize: 14; font.bold: true }
+            Text { textFormat: Text.PlainText; text: root.tr("language"); color: root.foreground; font.pixelSize: 14; font.bold: true }
             RowLayout {
               spacing: 4
               ActionChip { label: root.tr("auto"); strong: languageRow.choice === "auto"; onClicked: root.setConfig("language", "auto") }
@@ -1141,8 +1179,9 @@ Panel {
             ColumnLayout {
               Layout.fillWidth: true
               spacing: 0
-              Text { text: root.tr("sessions"); color: root.foreground; font.pixelSize: 14; font.bold: true }
+              Text { textFormat: Text.PlainText; text: root.tr("sessions"); color: root.foreground; font.pixelSize: 14; font.bold: true }
               Text {
+                textFormat: Text.PlainText
                 text: Model.hooksText(root.hooksState, root.language)
                 color: root.hooksState === "error" ? root.urgent : root.dim
                 font.pixelSize: 11
@@ -1157,7 +1196,7 @@ Panel {
               onClicked: root.installHooks()
             }
           }
-          Text { text: root.tr("hiddenHint"); color: root.dim; font.pixelSize: 11; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter; Layout.fillWidth: true }
+          Text { textFormat: Text.PlainText; text: root.tr("hiddenHint"); color: root.dim; font.pixelSize: 11; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter; Layout.fillWidth: true }
         }
 
         // Sobre: créditos do autor e do projeto
@@ -1170,6 +1209,8 @@ Panel {
           ScreenHeader { title: root.tr("about") }
           Pet {
             animate: root.opened
+            implicitWidth: 80
+            implicitHeight: 80
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: 80
             Layout.preferredHeight: 80
@@ -1184,14 +1225,16 @@ Panel {
             accentColor: Commons.Color.accent
             warningColor: root.urgent
           }
-          Text { text: root.manifest.name || "Retro Agent Pet"; color: root.foreground; font.pixelSize: 16; font.bold: true; Layout.alignment: Qt.AlignHCenter }
+          Text { textFormat: Text.PlainText; text: root.manifest.name || "Retro Agent Pet"; color: root.foreground; font.pixelSize: 16; font.bold: true; Layout.alignment: Qt.AlignHCenter }
           Text {
+            textFormat: Text.PlainText
             text: [root.trf("version", [root.manifest.version || "?"]), root.manifest.license ? root.trf("license", [root.manifest.license]) : ""].filter(function(item) { return item }).join(" · ")
             color: root.dim
             font.pixelSize: 12
             Layout.alignment: Qt.AlignHCenter
           }
           Text {
+            textFormat: Text.PlainText
             text: root.tr("aboutText")
             color: root.dim
             font.pixelSize: 11
@@ -1206,6 +1249,7 @@ Panel {
           CreditRow { visible: aboutScreen.homepage !== ""; label: root.tr("project"); value: aboutScreen.homepage.split("/")[4] || ""; url: aboutScreen.homepage }
           CreditRow { visible: aboutScreen.homepage !== ""; label: root.tr("issues"); value: root.tr("openIssue"); url: aboutScreen.homepage + "/issues" }
           Text {
+            textFormat: Text.PlainText
             text: root.tr("credits")
             color: root.dim
             font.pixelSize: 11

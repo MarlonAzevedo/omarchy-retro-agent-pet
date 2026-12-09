@@ -283,6 +283,18 @@ class HookStateTests(unittest.TestCase):
         self.assertTrue(self.session_file("agy:new").exists())
         self.assertTrue(self.session_file("claude1").exists())
 
+    def test_claude_and_codex_track_pid_and_drop_dead_sessions(self):
+        dead_pid = 2**22 + 9
+        with patch("agent_pet.hooks._watch_end") as watch:
+            handle_event({"hook_event_name": "SessionStart", "session_id": "dead-claude", "pid": dead_pid}, self.state, self.config, now_ms=1000)
+            handle_event({"hook_event_name": "SessionStart", "session_id": "live-codex-1", "pid": os.getpid()}, self.state, self.config, now_ms=2000, agent="codex")
+            handle_event({"hook_event_name": "SessionStart", "session_id": "live-codex-2", "pid": os.getpid()}, self.state, self.config, now_ms=3000, agent="codex")
+        self.assertFalse(self.session_file("dead-claude").exists())
+        self.assertTrue(self.session_file("codex:live-codex-1").exists())
+        self.assertTrue(self.session_file("codex:live-codex-2").exists())
+        self.assertEqual(self.read_session("codex:live-codex-1")["pid"], os.getpid())
+        self.assertEqual(watch.call_count, 3)
+
     def test_antigravity_session_ends_with_process(self):
         from agent_pet.hooks import _watch_end
         target = self.root / "s.json"
@@ -350,7 +362,7 @@ class HookTests(unittest.TestCase):
             json.dumps({"hook_event_name": "SessionStart", "session_id": "x" * 257}),
         ]
         with tempfile.TemporaryDirectory() as home:
-            with patch.dict(os.environ, {"HOME": home}):
+            with patch.dict(os.environ, {"HOME": home, "XDG_STATE_HOME": "", "XDG_CONFIG_HOME": ""}):
                 for payload in invalid:
                     with self.subTest(payload=payload[:20]):
                         with patch("sys.stdin", io.StringIO(payload)), redirect_stdout(io.StringIO()):
@@ -364,7 +376,7 @@ class HookTests(unittest.TestCase):
             state_parent.parent.mkdir(parents=True)
             state_parent.write_text("not a directory")
             payload = json.dumps({"hook_event_name": "SessionStart", "session_id": "s1"})
-            with patch.dict(os.environ, {"HOME": home}), patch("sys.stdin", io.StringIO(payload)):
+            with patch.dict(os.environ, {"HOME": home, "XDG_STATE_HOME": "", "XDG_CONFIG_HOME": ""}), patch("sys.stdin", io.StringIO(payload)):
                 output = io.StringIO()
                 with redirect_stdout(output):
                     self.assertEqual(main(), 1)
@@ -412,6 +424,8 @@ class HookTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             env = os.environ.copy()
             env["HOME"] = home
+            env.pop("XDG_STATE_HOME", None)
+            env.pop("XDG_CONFIG_HOME", None)
             (Path(home) / ".local").mkdir()
             (Path(home) / ".local" / "state").write_text("not a directory")
             hook = ROOT / "hook" / "pet-hook.py"
@@ -425,6 +439,8 @@ class HookTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             env = os.environ.copy()
             env["HOME"] = home
+            env.pop("XDG_STATE_HOME", None)
+            env.pop("XDG_CONFIG_HOME", None)
             hook = ROOT / "hook" / "pet-hook.py"
             valid = json.dumps({"hook_event_name": "SessionStart", "session_id": "s1"})
             success = subprocess.run([sys.executable, str(hook)], input=valid, text=True, capture_output=True, env=env)

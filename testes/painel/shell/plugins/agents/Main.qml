@@ -1,6 +1,8 @@
 // Main.qml falso do widget Agents: só a interface que o painel usa
 import QtQuick
 Item {
+  property var settings: ({})
+  readonly property int refreshIntervalSec: Math.max(30, Number(settings && settings.refreshIntervalSec !== undefined ? settings.refreshIntervalSec : 900))
   property var agents: []
   property int dataRevision: 0
   property int refreshLimitsCalls: 0

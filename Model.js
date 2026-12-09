@@ -3,7 +3,7 @@
 // Textos do painel; chave sem tradução cai no português
 var TEXTS = {
   pt: {
-    character: "Personagem", computer: "Computador", cat: "Gato", robot: "ET", dog: "Cachorro", axolotl: "Axolote", owl: "Coruja",
+    character: "Personagem", computer: "Computador", cat: "Gato", robot: "ET", dog: "Cachorro", axolotl: "Axolote", owl: "Coruja", dragon: "Dragão",
     noLimitData: "Sem dados de limite", focus: "Foco", focusRound: "Foco {0}/{1}", breakRound: "Pausa {0}/{1}", paused: " · pausado",
     resume: "Continuar", pause: "Pausar", stop: "Parar", todaySummary: "Hoje · {0} respostas · {1} · {2}",
     moodAnimado: "animado", moodNormal: "normal", moodCansado: "cansado", moodEmburrado: "emburrado",
@@ -25,7 +25,7 @@ var TEXTS = {
     hooksError: "Falhou; rode bin/agent-pet setup na pasta do plugin", hooksChecking: "Conferindo…", inTime: "em {0}", today: "Hoje"
   },
   en: {
-    character: "Character", computer: "Computer", cat: "Cat", robot: "ET", dog: "Dog", axolotl: "Axolotl", owl: "Owl",
+    character: "Character", computer: "Computer", cat: "Cat", robot: "ET", dog: "Dog", axolotl: "Axolotl", owl: "Owl", dragon: "Dragon",
     noLimitData: "No limit data", focus: "Focus", focusRound: "Focus {0}/{1}", breakRound: "Break {0}/{1}", paused: " · paused",
     resume: "Resume", pause: "Pause", stop: "Stop", todaySummary: "Today · {0} replies · {1} · {2}",
     moodAnimado: "excited", moodNormal: "fine", moodCansado: "tired", moodEmburrado: "grumpy",
@@ -85,11 +85,20 @@ function hasAttention(sessions) {
   return (sessions || []).some(function(session) { return session.status === "attention" })
 }
 
+// Sessão working sem nenhum evento por 30 min ficou órfã (terminal fechado/queda)
+var STALE_WORKING_MS = 1800000
+function isStaleWorking(session, now) {
+  if (!session || session.status !== "working") return false
+  var updated = Number(session.updated_at)
+  var current = now === undefined ? Date.now() : Number(now)
+  return isFinite(updated) && updated > 0 && isFinite(current) && current > 0 && current - updated > STALE_WORKING_MS
+}
+
 function petState(sessions, limits, now, focusing) {
   if (hasAttention(sessions)) return "attention"
   if (alarmingLimit(limits, 90, now)) return "limit"
   if (focusing) return "focus"
-  if ((sessions || []).some(function(session) { return session.status === "working" })) return "working"
+  if ((sessions || []).some(function(session) { return session.status === "working" && !isStaleWorking(session, now) })) return "working"
   return "idle"
 }
 
@@ -146,7 +155,7 @@ function formatDuration(seconds) {
 }
 
 function sessionElapsed(session, now) {
-  if (!session || (session.status !== "working" && session.status !== "attention")) return null
+  if (!session || (session.status !== "working" && session.status !== "attention") || isStaleWorking(session, now)) return null
   var since = Number(session.activity_started_at || session.turn_started_at || session.updated_at)
   if (!isFinite(since) || since <= 0) return null
   return Math.max(0, Math.floor(((now === undefined ? Date.now() : Number(now)) - since) / 1000))
@@ -196,9 +205,9 @@ function sessionName(session) {
   return parts.length ? parts[parts.length - 1] : session.session_id
 }
 
-function activityText(session, lang) {
+function activityText(session, lang, now) {
   if (session.status === "attention") return t(lang, session.attention_reason === "permission" ? "asked" : "waitingAnswer")
-  if (session.status !== "working") return t(lang, "idle")
+  if (session.status !== "working" || isStaleWorking(session, now)) return t(lang, "idle")
   if (!session.current_tool) return t(lang, "thinking")
   if (!session.tool_detail) return session.current_tool
   return ((VERBS[lang] || VERBS.pt)[session.current_tool] || session.current_tool + " ·") + " " + session.tool_detail
@@ -217,8 +226,8 @@ function shortDuration(seconds) {
   return Math.floor(minutes / 60) + "h" + (rest < 10 ? "0" : "") + rest
 }
 
-function runningCount(sessions) {
-  return (sessions || []).filter(function(session) { return session.status === "working" }).length
+function runningCount(sessions, now) {
+  return (sessions || []).filter(function(session) { return session.status === "working" && !isStaleWorking(session, now) }).length
 }
 
 // No ritmo atual, quando o limite chega a 100%; null se durar até a renovação
@@ -376,6 +385,70 @@ function claimOnce(key) {
   return true
 }
 
+// Coleta de uso compartilhada entre monitores: uma única instância do Main.qml e ciclo de 5 min
+var USAGE_REFRESH_INTERVAL_SEC = 300
+var USAGE_REFRESH_COOLDOWN_MS = 15000
+var USAGE_PANELS = []
+var USAGE_OWNER = null
+var SHARED_USAGE = null
+var LAST_USAGE_REFRESH_AT = 0
+
+function usageSettings(panelSettings) {
+  var base = panelSettings && typeof panelSettings === "object" ? panelSettings : {}
+  var interval = Number(base.refreshIntervalSec)
+  var effective = isFinite(interval) && interval >= 30 ? Math.floor(interval) : USAGE_REFRESH_INTERVAL_SEC
+  return Object.assign({}, base, { refreshIntervalSec: effective })
+}
+
+function joinUsage(panel) {
+  if (!panel) return false
+  if (USAGE_PANELS.indexOf(panel) < 0) USAGE_PANELS.push(panel)
+  if (!USAGE_OWNER) {
+    USAGE_OWNER = panel
+    panel.ownsUsage = true
+  } else {
+    panel.ownsUsage = USAGE_OWNER === panel
+    if (SHARED_USAGE && panel.sharedUsage !== SHARED_USAGE) panel.sharedUsage = SHARED_USAGE
+  }
+  return panel.ownsUsage
+}
+
+function publishUsage(panel, item) {
+  if (panel !== USAGE_OWNER) return
+  SHARED_USAGE = item || null
+  for (var i = 0; i < USAGE_PANELS.length; i++) {
+    var peer = USAGE_PANELS[i]
+    if (peer) peer.sharedUsage = SHARED_USAGE
+  }
+}
+
+function leaveUsage(panel) {
+  var index = USAGE_PANELS.indexOf(panel)
+  if (index >= 0) USAGE_PANELS.splice(index, 1)
+  if (USAGE_OWNER !== panel) return
+  SHARED_USAGE = null
+  USAGE_OWNER = USAGE_PANELS.length ? USAGE_PANELS[0] : null
+  for (var i = 0; i < USAGE_PANELS.length; i++) {
+    if (USAGE_PANELS[i]) USAGE_PANELS[i].sharedUsage = null
+  }
+  if (USAGE_OWNER) USAGE_OWNER.ownsUsage = true
+}
+
+function claimUsageRefresh(now, cooldownMs) {
+  var current = now === undefined ? Date.now() : Number(now)
+  var wait = cooldownMs === undefined ? USAGE_REFRESH_COOLDOWN_MS : Number(cooldownMs)
+  if (LAST_USAGE_REFRESH_AT > 0 && current - LAST_USAGE_REFRESH_AT < wait) return false
+  LAST_USAGE_REFRESH_AT = current
+  return true
+}
+
+function resetUsageCoordination() {
+  USAGE_PANELS = []
+  USAGE_OWNER = null
+  SHARED_USAGE = null
+  LAST_USAGE_REFRESH_AT = 0
+}
+
 // Definições carregadas pelo painel; sprites ficam nos arquivos characters/*.json.
 var CHARACTERS = []
 
@@ -387,7 +460,7 @@ function characterFromJson(text, filename) {
   if (!/^[a-z][a-z0-9_-]*$/.test(item.id) || item.id !== fileId) return null
   if (!item.name || typeof item.name !== "object" || Array.isArray(item.name)) return null
   if (!Number.isInteger(item.frames) || item.frames < 1 || item.frames > 4) return null
-  if (item.style === "owl-pixel") {
+  if (item.style === "owl-pixel" || item.style === "dragon-pixel") {
     return Array.isArray(item.art64) && item.art64.length === 64 &&
       item.art64.every(function(row) { return typeof row === "string" && /^[.OESBHTFGANIYKWVPDCRL]{64}$/.test(row) }) ? item : null
   }
@@ -427,7 +500,7 @@ function characterFromJson(text, filename) {
 function characterList(builtins, user) {
   var result = []
   var seen = Object.create(null)
-  var order = ["computer", "cat", "robot", "dog", "axolotl", "owl"]
+  var order = ["computer", "cat", "robot", "dog", "axolotl", "owl", "dragon"]
   var sortedBuiltins = (builtins || []).slice().sort(function(a, b) { return order.indexOf(a.id) - order.indexOf(b.id) })
   var sortedUser = (user || []).slice().sort(function(a, b) { return a.id.localeCompare(b.id) })
   ;sortedBuiltins.concat(sortedUser).forEach(function(item) {
@@ -451,7 +524,7 @@ function characterName(item, lang) {
 }
 
 function characterDefinition(value) {
-  if (value && typeof value === "object" && (Array.isArray(value.base) || value.style === "owl-pixel" && Array.isArray(value.art64))) return value
+  if (value && typeof value === "object" && (Array.isArray(value.base) || (value.style === "owl-pixel" || value.style === "dragon-pixel") && Array.isArray(value.art64))) return value
   var id = characterId(value)
   return CHARACTERS.filter(function(item) { return item.id === id })[0] || null
 }
@@ -1025,6 +1098,63 @@ function upscalePet(rows, state, frame, character, blink, idlePose) {
   return pixels.map(function(row) { return row.join("") })
 }
 
+function highResPet(rows, id, state, blink) {
+  var pixels = Array.from({ length: 192 }, function() { return Array(192).fill(".") })
+  var inset = ["computer", "robot", "axolotl", "cat", "dog"].indexOf(id) >= 0 ? 12 : 0
+  var span = 192 - inset * 2
+  for (var sy = 0; sy < 64; sy++) {
+    var top = inset + Math.round(sy * span / 64), bottom = inset + Math.round((sy + 1) * span / 64)
+    for (var sx = 0; sx < 64; sx++) {
+      var color = rows[sy].charAt(sx)
+      if (color === ".") continue
+      var left = inset + Math.round(sx * span / 64), right = inset + Math.round((sx + 1) * span / 64)
+      for (var y = top; y < bottom; y++) for (var x = left; x < right; x++) pixels[y][x] = color
+    }
+  }
+  for (var y = 20; y < 180; y++) for (var x = 12; x < 180; x++) {
+    var light = Math.pow((x - 76) / 53, 2) + Math.pow((y - 70) / 42, 2)
+    var shade = Math.pow((x - 123) / 59, 2) + Math.pow((y - 140) / 46, 2)
+    if (pixels[y][x] === "B") {
+      if (light < 1) pixels[y][x] = "M"
+      else if (shade < 1) pixels[y][x] = "l"
+    } else if (pixels[y][x] === "F") {
+      if (light < 0.75) pixels[y][x] = "m"
+      else if (shade < 0.85) pixels[y][x] = "n"
+    }
+  }
+  if (state === "idle" && !blink) {
+    var eyeMarks = {
+      computer: [[70, 78], [121, 80]], cat: [[70, 99], [124, 99]],
+      robot: [[70, 85], [121, 85]], dog: [[67, 88], [126, 88]],
+      axolotl: [[68, 80], [121, 80]], owl: [[70, 69], [124, 69]],
+      dragon: [[66, 65], [105, 65]]
+    }[id] || []
+    eyeMarks.forEach(function(point) {
+      for (var yy = 0; yy < 3; yy++) for (var xx = 0; xx < 3; xx++)
+        if (pixels[point[1] + yy][point[0] + xx] !== ".") pixels[point[1] + yy][point[0] + xx] = "G"
+    })
+  }
+  if (id === "axolotl") {
+    for (var gy = 40; gy < 88; gy++) for (var gx = 12; gx < 180; gx++) {
+      if (gx >= 48 && gx <= 144) continue
+      if ("AVW".indexOf(pixels[gy][gx]) >= 0 && (gx + gy * 2) % 9 < 2) pixels[gy][gx] = "L"
+    }
+    if (state === "idle" && !blink) {
+      for (var freckle = 0; freckle < 3; freckle++) {
+        pixels[97 + freckle][54 + freckle] = "L"
+        pixels[97 + freckle][138 - freckle] = "L"
+      }
+    }
+  } else if (id === "cat" || id === "dog") {
+    for (var fy = 52; fy < 151; fy++) for (var fx = 30; fx < 162; fx++)
+      if ((pixels[fy][fx] === "M" || pixels[fy][fx] === "l") && (fx * 7 + fy * 3) % 31 === 0) pixels[fy][fx] = "B"
+  } else if (id === "owl" || id === "dragon") {
+    for (var wy = 70; wy < 155; wy++) for (var wx = 20; wx < 172; wx++)
+      if (pixels[wy][wx] === "M" && (wx * 3 + wy * 5) % 23 < 2) pixels[wy][wx] = "B"
+  }
+  return pixels.map(function(row) { return row.join("") })
+}
+
 function owlRows(state, frame, mood, size, blink, item, idlePose) {
   var phase = ((Number(frame || 0) % 4) + 4) % 4
   var pose = ((Number(idlePose || 0) % 4) + 4) % 4
@@ -1178,14 +1308,258 @@ function owlRows(state, frame, mood, size, blink, item, idlePose) {
   return reduced.map(function(row) { return row.join("") })
 }
 
+var ART_FLAME_A = [
+  "..R..",
+  ".RNR.",
+  "RNYNR",
+  "RYIYR",
+  ".RNR."
+]
+var ART_FLAME_B = [
+  "...R.",
+  ".RRN.",
+  "RNYNR",
+  "RYGYR",
+  ".RRR."
+]
+
+function dragonRows(state, frame, mood, size, blink, item, idlePose) {
+  var phase = ((Number(frame || 0) % 4) + 4) % 4
+  var pose = ((Number(idlePose || 0) % 4) + 4) % 4
+  var pixels = item.art64.map(function(row) { return row.split("") })
+  function dot(x, y, color) { if (x > 0 && x < 63 && y > 3 && y < 60) pixels[y][x] = color }
+  function block(x, y, width, height, color) {
+    for (var yy = y; yy < y + height; yy++) for (var xx = x; xx < x + width; xx++) dot(xx, yy, color)
+  }
+  function drawFlame(x, y, alt) {
+    stampPattern(pixels, x, y, alt ? ART_FLAME_B : ART_FLAME_A, { R: "R", N: "N", Y: "Y", I: "I", G: "G" }, true, 4)
+  }
+  function closeEye(cx, happy) {
+    block(cx - 2, 20, 5, 5, "B")
+    if (happy) {
+      for (var dx = -2; dx <= 2; dx++) {
+        var arch = Math.abs(dx) === 0 ? -1 : Math.abs(dx) === 1 ? -1 : 0
+        dot(cx + dx, 22 + arch, "O"); dot(cx + dx, 23 + arch, "S")
+      }
+    } else {
+      block(cx - 2, 22, 5, 1, "O")
+      dot(cx - 2, 21, "O"); dot(cx + 2, 21, "O")
+    }
+  }
+  if (blink || state === "sleep" || state === "focus" || mood === "cansado" && state === "idle") {
+    closeEye(22, false); closeEye(35, false)
+  } else if (state === "done" || state === "petted" && phase === 2) {
+    closeEye(22, true); closeEye(35, true)
+  } else if (state === "petted" && (phase === 1 || phase === 3)) {
+    ;[22, 35].forEach(function(pcx) {
+      block(pcx - 2, 20, 5, 2, "B")
+      block(pcx - 2, 22, 5, 1, "O")
+    })
+  } else {
+    var look = state === "working" ? [-1, 0, 1, 0][phase] : state === "idle" && mood !== "cansado" ? [0, -1, 0, 1][pose] : 0
+    if (look) {
+      pixels[20][21] = "T"; pixels[21][21] = "C"
+      pixels[20][34] = "T"; pixels[21][34] = "C"
+      if (look < 0) {
+        pixels[21][20] = "G"; pixels[22][20] = "G"
+        pixels[21][33] = "G"; pixels[22][33] = "G"
+      } else {
+        pixels[21][23] = "G"; pixels[22][23] = "G"
+        pixels[21][36] = "G"; pixels[22][36] = "G"
+      }
+    }
+  }
+  // Fone de ouvido no modo foco
+  if (state === "focus") {
+    block(17, 20, 3, 8, "K"); block(18, 21, 2, 6, "W"); dot(18, 23, "Y")
+    block(38, 20, 3, 8, "K"); block(38, 21, 2, 6, "W"); dot(39, 23, "Y")
+  }
+  // Chama viva na cauda: oscila no idle, cresce no trabalho/carinho/comemoração/limite e diminui dormindo
+  var flameStep = state === "idle" ? pose : phase
+  var flameMode = state === "sleep" ? "low"
+    : (state === "working" || state === "petted" || state === "celebrate" || state === "limit") ? "high" : "mid"
+  for (var fy = 28; fy <= 43; fy++) for (var fx = 52; fx <= 61; fx++) {
+    if ("RNYIG".indexOf(pixels[fy][fx]) >= 0) pixels[fy][fx] = "."
+  }
+  var sway = [0, 1, 0, -1][flameStep]
+  var fcx = 56 + (flameMode === "low" ? 0 : sway)
+  var fTop = flameMode === "low" ? 36 + (flameStep % 2) : flameMode === "high" ? 29 + (flameStep % 2) : 31 + (flameStep % 2)
+  for (var y = fTop; y <= 43; y++) {
+    var t = (y - fTop) / Math.max(1, 43 - fTop)
+    var half = flameMode === "low" ? Math.round(Math.sin(t * Math.PI) * 2.1)
+      : flameMode === "high" ? Math.round(Math.sin(t * Math.PI) * 3.8 + (t > 0.4 && t < 0.85 ? 0.5 : 0))
+      : Math.round(Math.sin(t * Math.PI) * 3.2)
+    var lean = Math.round((1 - t) * sway)
+    for (var dx = -half; dx <= half; dx++) {
+      var dist = half > 0 ? Math.abs(dx) / half : 0
+      var col = y >= 40 && dist < 0.35 ? "G"
+        : t > 0.55 && dist < 0.45 ? "I"
+        : t > 0.35 && dist < 0.65 ? "Y"
+        : t > 0.18 && dist < 0.85 ? "N" : "R"
+      dot(fcx + dx + lean, y, col)
+    }
+  }
+  if (flameMode === "high") {
+    dot(fcx + sway, fTop - 2, flameStep % 2 === 0 ? "Y" : "N")
+    dot(fcx - 2 + sway, fTop + 1, "R")
+  }
+  // Abre as asas a partir dos ombros e preenche a junção com membrana/sombra (sem rasgos)
+  var wingOut = state === "working" ? [0, 1, 2, 1][phase]
+    : state === "celebrate" ? [0, 2, 2, 1][phase]
+    : state === "done" || state === "petted" ? [0, 1, 2, 1][phase]
+    : state === "idle" && pose === 2 ? 1 : 0
+  if (wingOut) {
+    var profile = wingOut === 2
+      ? [0, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 0]
+      : [0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0]
+    for (var wi = 0; wi < profile.length; wi++) {
+      var wy = 19 + wi, lift = profile[wi]
+      if (!lift) continue
+      var row = pixels[wy].slice()
+      for (var lx = 4; lx <= 16; lx++) {
+        if (row[lx] !== "." && lx - lift > 1) pixels[wy][lx - lift] = row[lx]
+      }
+      for (var lf = 0; lf < lift; lf++) {
+        if (row[16] !== ".") pixels[wy][16 - lf] = wy < 23 ? "B" : (lf === 0 ? "K" : "W")
+      }
+      for (var rx = 51; rx >= 41; rx--) {
+        if (row[rx] !== "." && rx + lift < 53) pixels[wy][rx + lift] = row[rx]
+      }
+      for (var rf = 0; rf < lift; rf++) {
+        if (row[41] !== ".") pixels[wy][41 + rf] = wy < 23 ? "B" : (rf === 0 ? "K" : "W")
+      }
+    }
+  }
+  // Cuspindo fogo no carinho: boca aberta em brasa e jato de chamas saindo para a esquerda
+  if (state === "petted") {
+    block(25, 27, 8, 4, "S")
+    block(26, 28, 6, 2, "N")
+    block(27, 28, 4, 2, "Y")
+    dot(28, 29, "G"); dot(29, 29, "G")
+    dot(25, 27, "G"); dot(32, 27, "G")
+    var reach = [12, 16, 19, 15][phase]
+    for (var step = 0; step <= reach; step++) {
+      var p = step / Math.max(1, reach)
+      var bx = 26 - step
+      var by = 29 + Math.round(Math.sin(p * Math.PI * 1.4 + phase) * 1.3) - Math.round(p * 2.2)
+      var swell = p < 0.72 ? (1.0 + p * 3.8) : Math.max(0.6, (1 - p) / 0.28 * 3.4)
+      var rad = Math.round(swell)
+      for (var dy = -rad; dy <= rad; dy++) for (var dx = -1; dx <= 1; dx++) {
+        var rDist = rad > 0 ? Math.abs(dy) / rad : 0
+        if (rDist > 1) continue
+        var fcol = p < 0.22 && rDist < 0.45 ? "G"
+          : rDist < 0.35 && p < 0.78 ? "I"
+          : rDist < 0.62 && p < 0.88 ? "Y"
+          : rDist < 0.85 ? "N" : "R"
+        dot(bx + dx, by + dy, fcol)
+      }
+    }
+    var tipX = 26 - reach
+    dot(tipX - 2, 26 + (phase % 2), "R"); dot(tipX - 1, 26 + (phase % 2), "N")
+    dot(tipX - 3, 28 - (phase % 2), "R")
+    dot(tipX - 1, 30 - (phase % 2), "Y")
+  }
+  var dxShift = state === "attention" ? [-1, 0, 1, 0][phase]
+    : state === "limit" ? [-1, 1, -1, 1][phase]
+    : state === "petted" ? [0, -1, 0, 1][phase]
+    : state === "celebrate" ? [0, -1, 1, 0][phase] : 0
+  var dyShift = state === "working" || state === "done" ? [0, -1, 0, 0][phase]
+    : state === "celebrate" ? [0, -1, -1, 0][phase]
+    : state === "sleep" ? [0, 0, 1, 0][phase] : 0
+  if (dxShift || dyShift) pixels = shiftPixels(pixels, dxShift, dyShift, 4)
+  if (state === "working") {
+    var workPos = [[5, 8, 51, 7], [7, 6, 48, 10], [4, 7, 52, 9], [6, 10, 49, 6]][phase]
+    drawFlame(workPos[0], workPos[1], phase % 2 === 0)
+    drawFlame(workPos[2], workPos[3], phase % 2 === 1)
+  } else if (state === "attention") {
+    stampPattern(pixels, 54, [6, 5, 6, 4][phase], ART_BANG, { X: "R" }, true, 4)
+    var attPos = [[5, 8], [7, 6], [6, 10], [8, 7]][phase]
+    drawFlame(attPos[0], attPos[1], phase % 2 === 1)
+  } else if (state === "limit") {
+    var limPos = [[5, 7, 51, 8], [7, 6, 48, 10], [4, 9, 52, 6], [6, 7, 49, 10]][phase]
+    drawFlame(limPos[0], limPos[1], phase % 2 === 0)
+    drawFlame(limPos[2], limPos[3], phase % 2 === 1)
+    block(20, 19, 5, 2, "O"); block(33, 19, 5, 2, "O")
+  } else if (state === "done") {
+    var donePos = [[26, 4, 50, 8], [27, 4, 52, 6], [25, 4, 49, 9], [27, 5, 51, 7]][phase]
+    drawFlame(donePos[0], donePos[1], phase % 2 === 0)
+    drawFlame(donePos[2], donePos[3], phase % 2 === 1)
+  } else if (state === "focus") {
+    stampPattern(pixels, 52 - (phase % 2), 9 - phase, ART_NOTE, { A: "P" }, true, 4)
+    drawFlame(6, 9 - (phase % 2), phase % 2 === 0)
+  } else if (state === "sleep") {
+    stampPattern(pixels, 50 + (phase % 2), 11 - phase * 2, ART_Z_BIG, { A: "P" }, true, 4)
+    stampPattern(pixels, 46, 16 - phase, ART_Z_SMALL, { A: "G" }, true, 4)
+  } else if (state === "petted") {
+    drawFlame(26, 4 + (phase % 2), phase % 2 === 0)
+    drawFlame(5 + (phase % 2), 8 - (phase % 2), phase % 2 === 1)
+    drawFlame(51 - (phase % 2), 7 + (phase % 2), phase % 2 === 0)
+  } else if (state === "celebrate") {
+    var celPos = [[5, 7, 51, 7], [7, 5, 48, 9], [4, 10, 52, 6], [6, 6, 49, 10]][phase]
+    drawFlame(celPos[0], celPos[1], phase % 2 === 0)
+    drawFlame(celPos[2], celPos[3], phase % 2 === 1)
+    drawFlame(26 + (phase % 2), 4, phase % 2 === 0)
+  }
+  if (state === "idle" && mood && mood !== "normal") {
+    if (mood === "animado") drawFlame(26, 4, pose % 2 === 0)
+    else if (mood === "cansado") stampPattern(pixels, 26, 5, ART_Z_SMALL, { A: "P" }, true, 4)
+    else if (mood === "emburrado") {
+      block(27, 5, 3, 3, "R")
+      block(20, 19, 5, 2, "O"); block(33, 19, 5, 2, "O")
+    }
+  }
+  if (size === 64) return pixels.map(function(row) { return row.join("") })
+  var colors = {
+    working: ["Y", "N"], attention: ["R", "Y"], done: ["P", "Y"],
+    focus: ["V", "P"], sleep: ["P", "G"], limit: ["R", "O"],
+    petted: ["R", "Y"], celebrate: ["Y", "R"]
+  }
+  var ratio = 64 / size, reduced = []
+  for (var y = 0; y < size; y++) {
+    var line = ""
+    for (var x = 0; x < size; x++) {
+      var counts = {}, best = 0, chosen = "."
+      for (var oy = 0; oy < ratio; oy++) for (var ox = 0; ox < ratio; ox++) {
+        var color = pixels[y * ratio + oy][x * ratio + ox]
+        counts[color] = (counts[color] || 0) + 1
+        if (counts[color] > best || counts[color] === best && chosen === "." && color !== ".") {
+          best = counts[color]; chosen = color
+        }
+      }
+      line += chosen
+    }
+    reduced.push(line.split(""))
+  }
+  if (colors[state]) {
+    var markerY = size === 16 ? 1 : 2
+    var markerX = size === 16 ? 4 + phase : 10 + phase * 2
+    reduced[markerY][markerX] = colors[state][0]
+    reduced[markerY][size - 1 - markerX] = colors[state][1]
+  }
+  if (state === "idle" && mood && mood !== "normal") reduced[1][Math.floor(size / 2)] =
+    mood === "animado" ? "Y" : mood === "cansado" ? "P" : "R"
+  return reduced.map(function(row) { return row.join("") })
+}
+
 function petRows(state, frame, character, detailed, mood, blink, idlePose) {
   var item = characterDefinition(character)
   if (!item) {
-    var size = detailed === 64 ? 64 : detailed ? 32 : 16
+    var size = detailed === 192 ? 192 : detailed === 64 ? 64 : detailed ? 32 : 16
     return Array.from({ length: size }, function() { return ".".repeat(size) })
   }
-  if (item.style === "wizard-cat") return wizardCatRows(state, frame, mood, detailed === 64 ? 64 : detailed ? 32 : 16, blink, idlePose)
-  if (item.style === "owl-pixel") return owlRows(state, frame, mood, detailed === 64 ? 64 : detailed ? 32 : 16, blink, item, idlePose)
+  var size = detailed === 192 ? 64 : detailed === 64 ? 64 : detailed ? 32 : 16
+  if (item.style === "wizard-cat") {
+    var wizard = wizardCatRows(state, frame, mood, size, blink, idlePose)
+    return detailed === 192 ? highResPet(wizard, item.id, state, blink) : wizard
+  }
+  if (item.style === "owl-pixel") {
+    var owl = owlRows(state, frame, mood, size, blink, item, idlePose)
+    return detailed === 192 ? highResPet(owl, item.id, state, blink) : owl
+  }
+  if (item.style === "dragon-pixel") {
+    var dragon = dragonRows(state, frame, mood, size, blink, item, idlePose)
+    return detailed === 192 ? highResPet(dragon, item.id, state, blink) : dragon
+  }
   var phase = Number(frame) % item.frames || 0
   var rows = item.base.slice()
   function pixel(x, y, value) { rows[y] = rows[y].slice(0, x) + value + rows[y].slice(x + 1) }
@@ -1264,5 +1638,9 @@ function petRows(state, frame, character, detailed, mood, blink, idlePose) {
     }
   }
   var detailedRows = pixels.map(function(row) { return row.join("") })
-  return detailed === 64 ? upscalePet(detailedRows, state, frame, item, blink, idlePose) : detailedRows
+  if (detailed === 64 || detailed === 192) {
+    var fullRows = upscalePet(detailedRows, state, frame, item, blink, idlePose)
+    return detailed === 192 ? highResPet(fullRows, item.id, state, blink) : fullRows
+  }
+  return detailedRows
 }

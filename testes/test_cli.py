@@ -73,7 +73,7 @@ class CliTests(unittest.TestCase):
 
     def test_character_selection_preserves_preferences(self):
         self.write(self.config, {"discreet": True, "hidden_agents": ["codex"], "language": "en"})
-        for character in ["computer", "cat", "robot", "dog", "axolotl", "owl"]:
+        for character in ["computer", "cat", "robot", "dog", "axolotl", "owl", "dragon"]:
             result = self.cli("pet", character)
             self.assertEqual(result.returncode, 0, result.stderr)
             config = json.loads(self.config.read_text())

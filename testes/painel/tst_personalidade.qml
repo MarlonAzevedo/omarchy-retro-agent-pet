@@ -11,6 +11,7 @@ Item {
   width: 500
   height: 750
   Loader { id: loader; source: "../../Panel.qml" }
+  Component { id: extraPanelLoader; Loader { source: "../../Panel.qml" } }
   Component { id: petComponent; Pet {} }
 
   function find(item, name) {
@@ -137,17 +138,20 @@ Item {
       panel.petState = "idle"
       var cat = test.find(panel, "homePet")
       compare(cat.character, "cat")
-      verify(cat.rows[34].indexOf("I") >= 0, "Gato não apareceu no painel")
+      var art = test.find(cat, "highResSprite")
+      var detail = test.find(cat, "detailCanvas")
+      tryVerify(function() { return detail.imageReady && detail.visible }, 2000, "Arte do gato não apareceu no painel")
+      verify(String(art.source).indexOf("/cat.png") >= 0, "Gato não usa a imagem de 192 pixels")
       var timer = test.find(cat, "blinkTimer")
       verify(!!timer && timer.running, "Gato ocioso não agenda piscada no painel")
       timer.interval = 60
       tryVerify(function() { return cat.blinking }, 500, "Gato ocioso não piscou no painel")
-      tryVerify(function() { return cat.rows[34].slice(17, 30).indexOf("I") < 0 }, 500,
-                "Olho do gato continuou aberto no painel")
+      tryVerify(function() { return String(art.source).indexOf("/cat-blink.png") >= 0 }, 500,
+                "Gato não trocou para a imagem de piscada")
     }
 
     function test_all_pets_blink_and_idle_look_respects_animate() {
-      var pets = ["computer", "dog", "axolotl", "robot", "owl"]
+      var pets = ["computer", "dog", "axolotl", "robot", "owl", "dragon"]
       for (var i = 0; i < pets.length; i++) {
         var id = pets[i]
         var request = new XMLHttpRequest()
@@ -175,6 +179,63 @@ Item {
       }
     }
 
+    function test_detailed_home_pets_move_with_their_animation_frames() {
+      for (var id of ["computer", "cat", "robot", "dog", "axolotl", "owl", "dragon"]) {
+        var pet = petComponent.createObject(test, { character: id, width: 192, height: 192, petState: "idle", animate: false })
+        var art = test.find(pet, "highResSprite")
+        tryCompare(art, "status", Image.Ready, 2000, id + ": arte nova não carregou")
+        var idleY = art.y
+        pet.idlePose = 1
+        verify(Math.abs(art.y - idleY) >= 1, id + ": movimento ocioso não aparece")
+        pet.petState = "working"
+        pet.frame = 0
+        var workingY = art.y
+        pet.frame = 1
+        verify(Math.abs(art.y - workingY) >= 2, id + ": movimento de trabalho não aparece")
+        pet.destroy()
+      }
+    }
+
+    function test_detailed_art_waits_without_showing_legacy_pixels() {
+      var homePet = test.find(loader.item, "homePet")
+      verify(!!homePet && homePet.highResAsset, "Pet do Início deve nascer pronto para arte 192px")
+      var homeLegacy = test.find(homePet, "legacyCanvas")
+      verify(!!homeLegacy && !homeLegacy.visible, "Canvas legado não deve sobrepor o pet do Início")
+      var pet = petComponent.createObject(test, { character: "axolotl", width: 192, height: 192, animate: false })
+      var art = test.find(pet, "highResSprite")
+      var legacy = test.find(pet, "legacyCanvas")
+      verify(!!legacy)
+      art.source = ""
+      compare(art.status, Image.Null)
+      verify(!legacy.visible, "Sprite antigo aparece enquanto a imagem detalhada carrega")
+      for (var st of ["idle", "working", "attention", "limit", "focus", "sleep", "petted", "celebrate"]) {
+        pet.petState = st
+        pet.frame = 1
+        verify(!legacy.visible, "Canvas legado vazou no estado " + st)
+      }
+      pet.destroy()
+    }
+
+    function test_all_detailed_pets_advance_working_frames() {
+      for (var id of ["computer", "cat", "robot", "dog", "axolotl", "owl", "dragon"]) {
+        var pet = petComponent.createObject(test, { character: id, width: 192, height: 192, petState: "working" })
+        tryVerify(function() { return pet.frame > 0 }, 700, id + ": animação de trabalho parou")
+        pet.destroy()
+      }
+    }
+
+    // Regressão: após 4h ativas no dia (mood === "cansado"), o pet em idle ficava congelado
+    function test_tired_idle_pet_keeps_breathing_animation() {
+      var pet = petComponent.createObject(test, { character: "axolotl", width: 192, height: 192, petState: "idle", mood: "cansado", animate: true })
+      var idleTimer = test.find(pet, "idleTimer")
+      verify(!!idleTimer && idleTimer.running, "Pet cansado em idle não deveria congelar o idleTimer")
+      var art = test.find(pet, "highResSprite")
+      var startY = art.y
+      idleTimer.triggered()
+      verify(pet.idlePose > 0 && art.y !== startY, "Pet cansado em idle não anima a respiração")
+      pet.destroy()
+    }
+
     // Regressão: prévias do seletor apareciam vazias
     function test_picker_draws_characters() {
       var panel = loader.item
@@ -183,19 +244,23 @@ Item {
       panel.screen = "agents"
       Quickshell.readFiles = true
       var scan = test.find(panel, "characterScan")
-      scan.stdout.text = ["computer", "cat", "robot", "dog", "axolotl", "owl"].map(function(id) {
+      scan.stdout.text = ["computer", "cat", "robot", "dog", "axolotl", "owl", "dragon"].map(function(id) {
         return panel.builtinCharactersDir + "/" + id + ".json\t20000\t1" }).join("\n") + "\n"
       scan.stdout.streamFinished()
-      tryVerify(function() { return panel.characters.length === 6 })
+      tryVerify(function() { return panel.characters.length === 7 })
       wait(100)
       panel.characters.forEach(function(item) {
         var pet = test.find(panel, "preview-" + item.id)
         verify(!!pet, "Prévia ausente: " + item.id)
         verify(/[^.]/.test(pet.rows.join("")), "Prévia vazia: " + item.id)
+        var art = test.find(pet, "highResSprite")
+        tryVerify(function() { return art.visible }, 2000, "Miniatura ainda usa o desenho antigo: " + item.id)
+        verify(String(art.source).indexOf("/" + item.id + ".png") >= 0, "Imagem trocada na miniatura: " + item.id)
       })
+      compare(test.find(panel, "preview-computer").width, 48, "Miniatura pequena demais para a nova arte")
       var drawn = panel.characters.map(function(item) { return test.find(panel, "preview-" + item.id).rows.join("") })
       compare(drawn.filter(function(rows, i) { return drawn.indexOf(rows) === i }).length, drawn.length, "Prévias repetem o mesmo desenho")
-      compare(test.find(panel, "homePet").gridSize, 64, "Pet do painel deveria usar 64×64")
+      compare(test.find(panel, "homePet").gridSize, 192, "Pet do painel deveria usar 192×192")
       compare(test.find(panel, "preview-computer").gridSize, 32, "Prévia pequena deveria manter 32×32")
       verify(!Qt.colorEqual(test.find(panel, "preview-cat").paintBodyColor, test.find(panel, "preview-dog").paintBodyColor), "Gato e cachorro perderam as cores próprias")
       verify(Qt.colorEqual(test.find(panel, "preview-cat").paintBodyColor, "#29253f"), "Gato perdeu a pelagem escura")
@@ -239,14 +304,15 @@ Item {
       }
       var homePet = test.find(loader.item, "homePet")
       verify(!!homePet, "Pet do Início ausente")
-      verify(count(homePet) <= 3, "Pet do Início cria um item por pixel: " + count(homePet))
+      compare(count(homePet), 4, "O pet deve usar a imagem e dois Canvas, sem itens por pixel")
+      verify(!!test.find(homePet, "detailCanvas"), "Canvas da arte detalhada ausente")
       // Fundo verde embaixo: pixel vazio precisa deixar o fundo aparecer
       var backdrop = createTemporaryQmlObject('import QtQuick; Rectangle { x: 400; y: 700; z: 100; width: 16; height: 16; color: "#00ff00" }', test)
       var pet = createTemporaryObject(petComponent, backdrop, { width: 16, height: 16, outlineColor: "#ff0000" })
       // Atribuído por JS: passado na criação, o base vira lista Qt e o pet cai no personagem padrão
       pet.definition = { id: "teste", frames: 2, base: ["O..............."].concat(Array(15).fill("................")),
         eyes: [], face: "F", mouth: [], work: [[0, 0], [0, 0]], overlays: [], detail: [] }
-      verify(count(pet) <= 2, "Pet da barra cria um item por pixel: " + count(pet))
+      compare(count(pet), 3, "Pet da barra não deve criar itens por pixel")
       var image
       tryVerify(function() { image = grabImage(backdrop); return Qt.colorEqual(image.pixel(0, 0), "#ff0000") }, 2000, "Pixel do contorno não foi pintado")
       verify(Qt.colorEqual(image.pixel(8, 8), "#00ff00"), "Fundo do pet deveria ficar transparente")
@@ -306,6 +372,96 @@ Item {
       compare(panel.usage.refreshAllCalls, 1, "Abrir o painel deveria atualizar uso e limites")
       compare(panel.usage.lastRefreshForce, false, "Atualização ao abrir não deve forçar bypass do cache curto")
       compare(panel.usage.refreshLimitsCalls, 0, "Não deveria cair no fallback refreshLimits quando refreshAll existe")
+    }
+
+    // Regressão: sem settings, o Main.qml do Omarchy rodava no padrão de 15 min (900 s)
+    function test_usage_refreshes_every_five_minutes() {
+      var panel = loader.item
+      verify(!!panel.usage, "Camada de uso do Omarchy ausente")
+      compare(panel.usage.refreshIntervalSec, 300, "Intervalo padrão de atualização do uso deveria ser de 5 minutos (300 s)")
+      panel.settings = { refreshIntervalSec: 120 }
+      compare(panel.usage.refreshIntervalSec, 120, "Configuração do usuário deveria sobrescrever o intervalo padrão")
+    }
+
+    // Regressão: dois monitores carregavam dois Main.qml e disparavam coletas em dobro
+    function test_multiple_monitors_share_single_usage_collector() {
+      var panel1 = loader.item
+      verify(!!panel1.usage, "Primeiro painel sem camada de uso")
+      var secondLoader = createTemporaryObject(extraPanelLoader, test)
+      tryCompare(secondLoader, "status", Loader.Ready)
+      var panel2 = secondLoader.item
+      var loader1 = test.find(panel1, "usageLoader")
+      var loader2 = test.find(panel2, "usageLoader")
+      verify(!!loader1 && !!loader2, "usageLoader ausente nos painéis")
+      compare(loader1.active, true, "Primeiro monitor deveria manter o coletor ativo")
+      compare(loader2.active, false, "Segundo monitor não deve abrir outro Main.qml")
+      compare(panel2.usage, panel1.usage, "Os monitores deveriam compartilhar a mesma instância do Main.qml")
+
+      panel1.usage.agents = [{ record: { id: "claude", todayPrompts: 5, limits: [{ label: "5h", percent: 0.25 }] } }]
+      panel1.usage.dataRevision++
+      compare(panel1.usageRecords.length, 1, "Primeiro monitor não recebeu os dados de uso")
+      compare(panel2.usageRecords.length, 1, "Segundo monitor não recebeu os dados compartilhados")
+      compare(panel2.usageRecords[0].todayPrompts, 5)
+
+      panel1.opened = false
+      panel2.opened = false
+      panel1.usage.refreshAllCalls = 0
+      panel1.opened = true
+      panel2.opened = true
+      compare(panel1.usage.refreshAllCalls, 1, "Abrir os dois painéis juntos não deve disparar coleta duplicada")
+
+      // Monitor principal desconectado: o segundo assume o coletor
+      loader.active = false
+      tryCompare(loader2, "active", true)
+      verify(!!panel2.usage, "Segundo monitor deveria assumir a camada de uso ao perder o primeiro")
+      compare(panel2.usage.refreshIntervalSec, 300, "Coletor assumido pelo segundo monitor deveria manter 5 min")
+    }
+
+    // Regressão: sessão working antiga deixava o ícone da barra se mexendo sem IA ativa
+    function test_stale_working_session_keeps_bar_icon_idle() {
+      var panel = loader.item
+      var barPet = test.find(panel, "barPet")
+      verify(!!barPet, "Pet da barra ausente")
+      var now = 2000000000000
+      panel.nowMs = now
+      panel.usageRecords = []
+      panel.sessions = [{ session_id: "orphan", agent: "claude", status: "working", updated_at: now - 3600000 }]
+      compare(panel.computedPetState, "idle", "Sessão working órfã não deveria ativar o estado working")
+      tryCompare(panel, "petState", "idle")
+      var spy = createTemporaryQmlObject('import QtTest; SignalSpy { signalName: "frameChanged" }', test)
+      spy.target = barPet
+      wait(700)
+      compare(spy.count, 0, "Ícone da barra não deve se mexer quando só existe sessão órfã")
+    }
+
+    // Regressão (#16324): Text com AutoText podia interpretar markup de sessão/personagem e disparar rede
+    function test_panel_texts_use_plain_text() {
+      var panel = loader.item
+      panel.sessions = [{
+        session_id: "s-markup", agent: "claude", status: "attention", attention_reason: "permission",
+        session_title: '<img src="https://example.invalid/tracker.png">',
+        current_tool: "Bash", tool_detail: '<b>rm -rf</b>'
+      }]
+      panel.characters = [{ id: "custom", name: { pt: '<img src="https://example.invalid/pet.png">', en: "Pet" },
+        frames: 2, base: Array(16).fill("................"), eyes: [], face: "F", mouth: [], work: [[0,0],[0,0]], overlays: [], detail: [] }]
+      function checkTexts(item) {
+        if (!item) return 0
+        var checked = 0
+        if ("textFormat" in item && "text" in item) {
+          compare(item.textFormat, Text.PlainText, "Text sem Text.PlainText: " + item.text)
+          checked++
+        }
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) checked += checkTexts(kids[i])
+        return checked
+      }
+      var total = 0
+      for (var screen of ["home", "sessions", "attention", "agents", "about"]) {
+        panel.screen = screen
+        wait(20)
+        total += checkTexts(panel)
+      }
+      verify(total >= 15, "Poucos elementos Text auditados: " + total)
     }
   }
 }

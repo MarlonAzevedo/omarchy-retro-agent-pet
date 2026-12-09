@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs"
 const source = readFileSync(new URL("../Model.js", import.meta.url), "utf8").replace(/^\.pragma library\s*/, "")
-const Model = new Function(source + "; return { characterId, characterFromJson, characterFiles, CHARACTER_MAX_BYTES, setCharacters, sortSessions, hasAttention, alarmingLimit, visible, formatDuration, limitPercent, sessionElapsed, petState, petRows, windowShort, resetLabel, sessionName, activityText, permissionText, shortDuration, runningCount, depletionTime, visibleRecords, visibleSessions, agentLabel, limitRecords, pickRecord, keepLimits, jsonFiles, usageRecords, dayRows, modelRows, focusPhase, focusClock, claimOnce, focusMessage, hooksText, language, t, format }")()
+const Model = new Function(source + "; return { characterId, characterFromJson, characterFiles, CHARACTER_MAX_BYTES, setCharacters, sortSessions, hasAttention, alarmingLimit, visible, formatDuration, limitPercent, sessionElapsed, isStaleWorking, petState, petRows, windowShort, resetLabel, sessionName, activityText, permissionText, shortDuration, runningCount, depletionTime, visibleRecords, visibleSessions, agentLabel, limitRecords, pickRecord, keepLimits, jsonFiles, usageRecords, dayRows, modelRows, focusPhase, focusClock, claimOnce, usageSettings, joinUsage, publishUsage, leaveUsage, claimUsageRefresh, resetUsageCoordination, focusMessage, hooksText, language, t, format }")()
 Model.setCharacters(["computer", "cat", "robot", "dog", "axolotl"].map(id =>
   Model.characterFromJson(readFileSync(new URL(`../characters/${id}.json`, import.meta.url), "utf8"), `${id}.json`)), [])
 let failures = 0
@@ -36,6 +36,17 @@ expect("attention wins over limit", Model.petState([{ status: "attention" }, { s
 expect("limit wins over working", Model.petState([{ status: "working" }], [{ percent: 0.95 }], 0), "limit")
 expect("working state", Model.petState([{ status: "working" }, { status: "idle" }], [{ percent: 0.2 }], 0), "working")
 expect("idle state", Model.petState([{ status: "idle" }], [], 0), "idle")
+// Regressão: sessão working órfã (sem atualização há > 30 min) não deve manter o pet trabalhando
+const staleNow = 1000 + 31 * 60000
+const staleWorking = { status: "working", current_tool: "Bash", tool_detail: "ls", turn_started_at: 1000, updated_at: 1000 }
+const freshWorking = { status: "working", current_tool: "Bash", tool_detail: "ls", turn_started_at: staleNow - 60000, updated_at: staleNow - 60000 }
+expect("stale working detected", Model.isStaleWorking(staleWorking, staleNow), true)
+expect("fresh working not stale", Model.isStaleWorking(freshWorking, staleNow), false)
+expect("stale working falls back to idle", Model.petState([staleWorking], [], staleNow), "idle")
+expect("fresh working stays working", Model.petState([freshWorking], [], staleNow), "working")
+expect("stale working excluded from running count", Model.runningCount([staleWorking], staleNow), 0)
+expect("stale working has no elapsed duration", Model.sessionElapsed(staleWorking, staleNow), null)
+expect("stale working activity shows idle", Model.activityText(staleWorking, "pt", staleNow), "Ocioso")
 
 for (const state of ["idle", "working", "attention", "done", "focus", "sleep", "limit"]) {
   for (const frame of [0, 1]) {
@@ -76,6 +87,13 @@ expect("axolotl Portuguese", Model.t("pt", "axolotl"), "Axolote")
 expect("axolotl English", Model.t("en", "axolotl"), "Axolotl")
 expect("axolotl is symmetric", Model.petRows("idle", 0, "axolotl").every(row => row === [...row].reverse().join("")), true)
 expect("axolotl gills flutter while working", Model.petRows("working", 0, "axolotl").slice(1, 8).join() !== Model.petRows("working", 1, "axolotl").slice(1, 8).join(), true)
+for (const id of ["computer", "cat", "robot", "dog", "axolotl", "owl", "dragon"]) {
+  const definition = Model.characterFromJson(readFileSync(new URL(`../characters/${id}.json`, import.meta.url), "utf8"), `${id}.json`)
+  const rows = Model.petRows("idle", 0, definition, 192)
+  expect(`${id} has 192x192 Home art`, rows.length === 192 && rows.every(row => row.length === 192), true)
+  expect(`${id} has new fine shading`, rows.join("").split("").filter(pixel => "MLl".includes(pixel)).length > 100, true)
+  expect(`${id} has 192x192 action art`, Model.petRows("working", 1, definition, 192).length, 192)
+}
 for (const detailed of [false, true]) {
   expect(`robot idle has four frames (${detailed})`, new Set([0, 1, 2, 3].map(frame => Model.petRows("idle", frame, "robot", detailed).join())).size, 4)
   const scale = detailed ? 2 : 1
@@ -212,6 +230,26 @@ expect("focus clock rounds seconds up", Model.focusClock(1500), "0:02")
 expect("focusing pet", Model.petState([{ status: "working" }], [], 0, true), "focus")
 expect("attention wins over focus", Model.petState([{ status: "attention" }], [], 0, true), "attention")
 expect("claim once per key", [Model.claimOnce("a"), Model.claimOnce("a"), Model.claimOnce("b")], [true, false, true])
+
+// Coordenação da coleta de uso entre monitores e ciclo padrão de 5 minutos
+expect("default usage refresh interval is 5 min", Model.usageSettings(undefined), { refreshIntervalSec: 300 })
+expect("custom usage refresh interval preserved", Model.usageSettings({ refreshIntervalSec: 120, providers: { claude: { enabled: true } } }), { refreshIntervalSec: 120, providers: { claude: { enabled: true } } })
+expect("invalid or too small refresh interval falls back to 5 min", Model.usageSettings({ refreshIntervalSec: 5 }).refreshIntervalSec, 300)
+Model.resetUsageCoordination()
+const p1 = { ownsUsage: false, sharedUsage: null }
+const p2 = { ownsUsage: false, sharedUsage: null }
+const fakeMain = { id: "main1" }
+expect("first panel owns usage", Model.joinUsage(p1), true)
+expect("second panel does not own usage", Model.joinUsage(p2), false)
+Model.publishUsage(p1, fakeMain)
+expect("second panel receives shared usage", p2.sharedUsage === fakeMain, true)
+Model.publishUsage(p2, { id: "ignored" })
+expect("non-owner cannot overwrite shared usage", p1.sharedUsage === fakeMain, true)
+Model.leaveUsage(p1)
+expect("second panel takes over when owner leaves", p2.ownsUsage, true)
+expect("shared usage cleared until new owner publishes", p2.sharedUsage, null)
+expect("usage refresh dedup respects cooldown", [Model.claimUsageRefresh(1000, 15000), Model.claimUsageRefresh(5000, 15000), Model.claimUsageRefresh(16000, 15000)], [true, false, true])
+Model.resetUsageCoordination()
 
 expect("work message", Model.focusMessage({ phase: "work", round: 2, rounds: 4 }, focus), "Foco: rodada 2/4 · 25 min")
 expect("break message", Model.focusMessage({ phase: "break", round: 1, rounds: 4 }, focus), "Pausa de 5 min · rodada 1/4 concluída")

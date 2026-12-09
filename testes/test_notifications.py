@@ -108,6 +108,25 @@ class NotificationTests(unittest.TestCase):
         self.assertEqual(self.session()["status"], "attention")
         run.assert_not_called()
 
+    def test_hooks_respect_xdg_config_and_state_home(self):
+        # Regressão (#16593): Panel.qml grava discreet em XDG_CONFIG_HOME, hooks.py lia só ~/.config
+        from agent_pet.hooks import _config_path, _state_root
+        xdg_cfg = self.root / "xdg-cfg"
+        xdg_state = self.root / "xdg-state"
+        cfg_file = xdg_cfg / "agent-pet" / "config.json"
+        cfg_file.parent.mkdir(parents=True)
+        cfg_file.write_text(json.dumps({"notifications_enabled": True, "discreet": True}))
+        with patch.dict("os.environ", {"XDG_CONFIG_HOME": str(xdg_cfg), "XDG_STATE_HOME": str(xdg_state)}):
+            self.assertEqual(_config_path(), cfg_file)
+            self.assertEqual(_state_root(), xdg_state / "agent-pet")
+            handle_event({"hook_event_name": "SessionStart", "session_id": "xdg1", "cwd": "/tmp/secret-proj"}, now_ms=1000)
+            with patch("agent_pet.hooks.subprocess.run") as run:
+                self.assertEqual(handle_event(
+                    {"hook_event_name": "Notification", "session_id": "xdg1", "notification_type": "permission_prompt"},
+                    now_ms=2000), 0)
+            run.assert_not_called()
+            self.assertTrue((xdg_state / "agent-pet" / "sessions").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

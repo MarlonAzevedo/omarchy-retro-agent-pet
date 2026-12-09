@@ -13,9 +13,9 @@ agent asks for permission.
 
 > The panel supports Brazilian Portuguese and English.
 
-Choose your companion: Computer, Cat, ET, Dog, Axolotl or Owl.
+Choose your companion: Computer, Cat, ET, Dog, Axolotl, Owl or Dragon.
 
-![Computer, Cat, ET, Dog, Axolotl and Owl in the current panel](characters.png)
+![Computer, Cat, ET, Dog, Axolotl, Owl and Dragon in the current panel](characters.png)
 
 ## Screens
 
@@ -23,9 +23,12 @@ A small menu at the bottom of the panel switches between the screens below (name
 in Portuguese here; in English they are Home, Sessions, Limits, Usage, Request,
 Agents and About). All screens share a 320 × 560 px panel (clamped to the
 available screen space). The bottom menu stays in place while long lists scroll;
-the home pet is larger and keeps its square proportions. It renders at 64×64
-with refined outlines, character details, natural colors and four phases for
-active actions; the character picker uses 32×32 and the bar uses 16×16:
+the home pet is larger and keeps its square proportions. The seven built-in pets
+use four dedicated 192×192 pixel-art frames each (base, blink, active and petted)
+so wings, arms, tails, antennae, dragon fire and screen details animate cleanly
+while state effects render in clear margins. Custom pets use 192×192 sprites
+derived from their artwork. The character picker uses 48×48 previews and the bar
+uses 16×16:
 
 - **Início** — the pet, one circular gauge per usage window of the selected
   agent (Claude Code 5h/7d, Codex 30d) and today's completed replies and active
@@ -53,7 +56,7 @@ active actions; the character picker uses 32×32 and the bar uses 16×16:
   no notifications and no blinking icon. **Idioma** switches between Portuguese
   and English (automatic follows your system `LANG`). **Sessões** shows whether the session
   hooks are installed, with an **Ativar** button that installs them. **Personagem**
-  offers live previews of Computer, Cat, ET, Dog, Axolotl, Owl and valid characters you add;
+  offers live previews of Computer, Cat, ET, Dog, Axolotl, Owl, Dragon and valid characters you add;
   your choice is saved in `~/.config/agent-pet/config.json` as `character`
   and applies to the bar and panel. Missing or unknown values use Computer.
 - **ⓘ Sobre** — version, license and credits: author, e-mail and project links.
@@ -159,14 +162,14 @@ and optional `overlays` and `detail` arrays. The 16×16 pixel alphabet is
 `.OECBFAZX`; `detail` also accepts `HSGD` for the 32×32 version. An overlay
 replaces named rows when its `when` object matches `state`, `frame`, `phase` or
 `awake`. A detail entry draws `[x, y, "pixels"]` lines in the 32×32 image.
-The panel derives its 64×64 sprite from those rows, so existing custom
-characters gain the higher resolution without changing their files.
+The panel derives its 64×64 and 192×192 sprites from those rows, so existing
+custom characters gain the higher resolution without changing their files.
 Invalid files are ignored, and so are links, special files and files over 256 KiB.
 Built-in characters win when ids are repeated.
-The built-in Owl uses a 64×64 `art64` pixel array with the `"style": "owl-pixel"` preset.
-Each of its 64 rows has 64 glyphs from `.OESBHTFGANIYKWVPDCRL`; the panel derives
-its smaller previews from this artwork. Copying `owl.json` and changing its id
-keeps the owl artwork and colors.
+The built-in Owl and Dragon use a 64×64 `art64` pixel array with the `"style": "owl-pixel"`
+or `"style": "dragon-pixel"` preset. Each of their 64 rows has 64 glyphs from
+`.OESBHTFGANIYKWVPDCRL`; the panel derives their smaller previews from this artwork.
+Copying `owl.json` or `dragon.json` and changing its id keeps the artwork and colors.
 The built-in Cat uses the optional `"style": "wizard-cat"` preset. Copying
 `cat.json` and changing its id keeps the same pixel art and colors; remove
 `style` to edit its `base`, `overlays` and `detail` pixels directly.
