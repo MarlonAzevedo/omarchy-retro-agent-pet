@@ -6,6 +6,42 @@ All notable changes to Retro Agent Pet are documented here. The format is based 
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-09
+
+### Added
+
+- Seventh built-in companion, Dragon (`dragon`), with animated wings, living tail flame,
+  fire-breathing petting animation, 16×16/32×32/64×64 sprites, CLI support (`agent-pet pet dragon`),
+  and updated character showcase.
+- Four dedicated 192×192 pixel-art frames (`base`, `blink`, `active`, `petted`) for each of the
+  seven built-in pets (28 sprites total), replacing runtime clipping/rotation with crisp,
+  aligned animations.
+
+### Changed
+
+- Rebuilt Home animations around full 192×192 sprite frames with preloaded image cache,
+  48×48 character picker previews, tuned frame cadence, and state effects positioned in clear
+  margins outside pet silhouettes.
+- Improved the usage-limit (`limit`) animation with stronger alert shake, alternating corner
+  alerts, diagonal angry brows, and dedicated Computer screen/LED and Robot antenna alerts.
+- Shared a single Omarchy usage collector (`Main.qml`) across multiple monitors on a 5-minute
+  refresh cadence instead of duplicating collectors per display.
+- Tracked Claude Code and Codex session PIDs and treated stale `working` sessions (> 30 min
+  without updates) as idle so orphaned terminals no longer keep the pet animated.
+
+### Fixed
+
+- Set `textFormat: Text.PlainText` across all `Text` elements in `Panel.qml` so untrusted
+  session titles, tool metadata, or custom character names can never be parsed as rich text
+  (resolves marketplace review finding from #16324).
+- Made `agent_pet/hooks.py` honor `XDG_CONFIG_HOME` and `XDG_STATE_HOME` matching `Panel.qml`
+  and `agent_pet/cli.py`, ensuring Discreet Mode and notification preferences apply under custom
+  XDG directories (resolves marketplace review finding from #16593).
+- Kept the legacy canvas permanently hidden for 192×192 built-in pets from initial layout so
+  blurry/blocky fallback pixels never flash on load or leak over active states.
+- Kept idle breathing and floating `Zz` animation active when daily activity crosses 4 hours
+  (`cansado` mood) instead of freezing the pet.
+
 ## [0.11.1] - 2026-12-02
 
 ### Changed
@@ -264,7 +300,8 @@ All notable changes to Retro Agent Pet are documented here. The format is based 
   retro computer on the bar, and the Início, Sessões, Limites, Uso, Pedido and
   Agentes screens, with usage and limits from Omarchy's own collectors.
 
-[Unreleased]: https://github.com/MarlonAzevedo/omarchy-retro-agent-pet/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/MarlonAzevedo/omarchy-retro-agent-pet/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/MarlonAzevedo/omarchy-retro-agent-pet/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/MarlonAzevedo/omarchy-retro-agent-pet/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/MarlonAzevedo/omarchy-retro-agent-pet/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/MarlonAzevedo/omarchy-retro-agent-pet/compare/v0.10.0...v0.10.1
